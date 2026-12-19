@@ -65,6 +65,20 @@ Recomp Pro is built as a single-container Next.js 16 (Node.js 22) monolith with 
 
 ---
 
+### Image Tags
+
+Images are published to `ghcr.io/cfassoni/recomppro-core/app` when a GitHub Release is published:
+
+| Tag | Moves? | Published by | Use for |
+| :--- | :---: | :--- | :--- |
+| `latest` | Yes | Final releases (`vX.Y.Z`) | Production; safe for auto-update (Arcane, Watchtower). |
+| `X.Y` (e.g. `0.9`) | Yes | Final releases | Production pinned to a minor line. |
+| `preview` | Yes | Pre-releases (`vX.Y.Z-rc.N`) | Staging/testing instance that auto-updates to every release candidate. |
+| `X.Y.Z` / `X.Y.Z-rc.N` | No | Every release | Pinning an exact version or rolling back. |
+| `sha-<commit>` | No | Every release | Tracing an image to its commit. |
+
+---
+
 ## 2. Runtime Environment Configuration (Zero-Rebuild Flags)
 
 All runtime configuration variables are read dynamically on the server at request/startup time (`src/app/layout.tsx` and API routes). Changing environment variables in `docker-compose.prod.yml` or Portainer only requires restarting the container (`docker compose up -d` or **Update the stack** in Portainer) — **no image rebuild is required**.

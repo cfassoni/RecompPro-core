@@ -95,7 +95,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
       - Next patch bump on `preview` ➔ `X.Y.(Z+1)-rc.1` (if currently on `X.Y.Z`), or finalize `X.Y.Z-rc.1` if already staged.
       - Next minor bump on `preview` ➔ `X.(Y+1).0-rc.1`.
   - **Full Streamlined Pre-Release Flow:** `chore/bump-vX.Y.Z-rc.N` off `preview` ➔ `npm run version:bump X.Y.Z-rc.N` + `npm run mcp:build-plugins` (`--check`) ➔ verify (`lint`, `test`, `build`) ➔ commit ➔ push ➔ PR targeting `preview` ➔ merge into `preview` once the maintainer approves ➔ create the GitHub pre-release `vX.Y.Z-rc.N` targeting `preview`, marked as pre-release, with the title strictly equal to the version code.
-  - Publishing the pre-release GitHub Release triggers `release.yml`, which pushes the multi-arch image to GHCR with tags `X.Y.Z-rc.N` and `sha-*`. Pre-releases must **NEVER** move the `latest` tag (guarded by `github.event.release.prerelease`) and never require a PR to `main`.
+  - Publishing the pre-release GitHub Release triggers `release.yml`, which pushes the multi-arch image to GHCR with tags `X.Y.Z-rc.N`, `sha-*` and the moving `preview` tag. Pre-releases must **NEVER** move the `latest` tag (guarded by `github.event.release.prerelease`) and never require a PR to `main`.
   - The final release still follows the Streamlined Release Cutover Workflow (`preview` ➔ `main`, human merge, GitHub Release `vX.Y.Z` targeting `main`).
 
 - **Streamlined Post-Approval Feature Delivery Flow**:
