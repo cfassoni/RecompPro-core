@@ -39,6 +39,18 @@ function bumpVersion() {
     console.log(`✓ Updated package.json version to ${rawVersion}`);
   }
 
+  // 2b. Update package-lock.json (root version fields only)
+  const packageLockPath = path.join(rootDir, "package-lock.json");
+  if (fs.existsSync(packageLockPath)) {
+    const lock = JSON.parse(fs.readFileSync(packageLockPath, "utf-8"));
+    lock.version = rawVersion;
+    if (lock.packages && lock.packages[""]) {
+      lock.packages[""].version = rawVersion;
+    }
+    fs.writeFileSync(packageLockPath, `${JSON.stringify(lock, null, 2)}\n`, "utf-8");
+    console.log(`✓ Updated package-lock.json version to ${rawVersion}`);
+  }
+
   // 3. Update src/components/Version.tsx
   const versionComponentPath = path.join(rootDir, "src", "components", "Version.tsx");
   if (fs.existsSync(versionComponentPath)) {
