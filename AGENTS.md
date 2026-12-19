@@ -27,7 +27,7 @@ Every commit, Pull Request, issue, and GitHub comment created by an agent must i
 
   Adds a stacked bar chart of weekly training volume per muscle group.
 
-  Closes #190
+  Refs #190
 
   Agent-Id: claude
   Agent-Model: claude-opus-5-5
@@ -64,7 +64,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 - **Branch Hierarchy & PR Targets**:
   - All feature and task development must occur on dedicated feature branches (e.g., `feat/<feature-name>`, `fix/<bug-name>`, or the branch name mandated by the environment; see §0).
   - Pull Requests from feature branches must **ALWAYS** target the **`preview`** branch.
-  - Direct pushes to `main` or `preview` are strictly forbidden.
+  - Direct pushes to `main` or `preview` are strictly forbidden. Branch protection on both branches requires a Pull Request (and, on `preview`, a green `Next.js Tests, Build & Lint` check), with no admin bypass.
   - The `main` branch is strictly reserved for release cutovers promoted from `preview`.
 
 - **Semantic Pull Request & Release Titles**:
@@ -73,8 +73,9 @@ feat/* | fix/* | docs/* (Isolated feature branches)
   - For GitHub Releases, the release title must be **strictly the version code** (e.g., `v0.7.0`), with **no descriptive text or subtitle**.
 
 - **Link and Close GitHub Issues**:
-  - When creating a feature Pull Request targeting `preview`, include closing keywords (`Closes #<issue_number>`) in the PR description for traceability.
-  - Because GitHub only auto-closes issues when a PR targets the default branch, and `main` holds the production history, **every Release Pull Request (`preview` ➔ `main`) must also explicitly list `Closes #<issue_number>` in its body for all issues delivered in that release cycle**.
+  - `preview` is the repository's default branch, so GitHub auto-closes any issue named with a closing keyword (`Closes`, `Fixes`, `Resolves`) as soon as the PR merges into `preview`, before the maintainer has tested the release candidate.
+  - Feature and fix Pull Requests targeting `preview` must therefore reference issues with **`Refs #<issue_number>`** only, never with closing keywords. The same applies to commit messages.
+  - Every Release Pull Request (`preview` ➔ `main`) must list **`Closes #<issue_number>`** for every issue delivered in that release cycle. Because `main` is not the default branch, GitHub does not act on these keywords, so after the maintainer merges the Release PR the agent closes each listed issue explicitly (state reason `completed`) with a comment naming the release (`Released in vX.Y.Z`).
 
 - **Testing Model (Release Candidates, Not Branches)**:
   - The maintainer tests release candidates, not feature branches. After review and green CI, PRs are merged into `preview` on the maintainer's approval; a pre-release bump (`vX.Y.Z-rc.N`) publishes the image to GHCR, and the maintainer pulls it on the VPS (Arcane/podman) to test.
@@ -84,7 +85,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
   - Once the user initiates a release and confirms the target version (`vX.Y.Z`), do NOT pause for separate micro-approvals on intermediate commits, branch pushes, or tag creation:
     1. Create `chore/bump-vX.Y.Z` off `preview` (or the environment-mandated branch), sync `origin/main` ancestry (`git merge --no-edit origin/main`), run `npm run version:bump X.Y.Z`, run `npm run mcp:build-plugins` and `npm run mcp:build-plugins -- --check`, verify build/tests, commit, push, and open the PR targeting `preview`. Output the PR URL and wait for the user's manual merge.
     2. As soon as the user confirms the bump PR is merged into `preview`, update from `origin/preview` and open the Release PR (`preview` ➔ `main`). Output the PR URL and wait for the user's manual merge.
-    3. As soon as the user confirms the Release PR is merged into `main`, create the GitHub Release and tag `vX.Y.Z` targeting `main`, titled exactly `vX.Y.Z`.
+    3. As soon as the user confirms the Release PR is merged into `main`, create the GitHub Release and tag `vX.Y.Z` targeting `main`, titled exactly `vX.Y.Z`, then close every issue listed with `Closes #N` in the Release PR (see **Link and Close GitHub Issues**).
 
 - **Provisional Pre-Release Bumps (`-rc.N`) on `preview`**:
   - **Default Rule for Bumps in `preview`:** Unless the user **explicitly** initiates a production release cutover to `main`, **every** version bump requested during `preview` work (e.g., *"novo bump minor/patch"*, *"bump para testar na preview"*) MUST use a pre-release version `vX.Y.Z-rc.N` (dot before `N`, starting at `1` for each new `X.Y.Z` target — e.g., `0.8.2-rc.1` ➔ new minor `0.9.0-rc.1`, or next fix candidate `0.9.0-rc.2` — NEVER a bare `vX.Y.Z`).
@@ -189,7 +190,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 - **DO** run and pass `npm run lint`, `npm test`, and `npm run build` before presenting completed work; also run `docker compose build` when Docker is available, and say so when it is not.
 - **DO** identify yourself in every commit, PR, issue, and comment as defined in **Agent Identification**.
 - **DO** leave functional testing to the maintainer on release candidates (`vX.Y.Z-rc.N`) before any release to `main`.
-- **DO** link and close GitHub issues in PR bodies using standard keywords (e.g., `Closes #64`).
+- **DO** reference issues with `Refs #64` in feature PRs and commits; use `Closes #64` only in Release PRs to `main`, then close those issues after the release merge.
 - **DO** use `chore(release): vX.Y.Z — ...` for release PR titles to satisfy Semantic PR CI checks.
 - **DO** output the GitHub URL directly upon creating PRs or releases and yield immediately without entering polling loops.
 - **DO** ensure Docker volumes use explicit names (e.g., `recomp_pro_data`) and legacy volumes use `external: true` for Portainer/Arcane compatibility.
@@ -203,6 +204,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 - **DON'T EVER** rely on personal SSH keys, global host credentials, or tools that only exist on the maintainer's machine.
 - **DON'T EVER** merge a PR into `preview` without the maintainer's explicit approval.
 - **DON'T EVER** target `main` directly for feature PRs (all feature PRs must target `preview`).
+- **DON'T EVER** use closing keywords (`Closes`, `Fixes`, `Resolves`) in feature PRs or commits targeting `preview`; they close issues before the release candidate is tested.
 - **DON'T EVER** poll or wait in loops for GitHub Actions, CI checks, or release image builds.
 - **DON'T EVER** invent an `Agent-Id`, use another agent's ID, or omit agent identification.
 - **DON'T EVER** perform synchronous language resets inside component render bodies based on static SSR props.
