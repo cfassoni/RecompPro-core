@@ -10,6 +10,8 @@ These rules apply to every coding agent working on this repository (Claude Code,
 - If your environment mandates a branch name (e.g. `claude/*`), use it; otherwise use `<type>/<slug>` (`feat/`, `fix/`, `docs/`, `chore/`). The Conventional Commits type always appears in the PR title, which is what CI validates.
 - Anything not committed and pushed is lost when the environment is reclaimed. Push work-in-progress branches before ending a session.
 - Always state which verification steps ran and which could not run in your environment (e.g. no Docker daemon).
+- **Language**: everything written to the repository or GitHub (code, comments, docs, commit messages, PR/issue titles and bodies, GitHub comments, release notes) is in English (en_US). Replies to the maintainer in chat follow the maintainer's language (currently Portuguese).
+- **Environment limits**: if your environment refuses a GitHub operation this file asks for (e.g. some cloud sessions cannot create releases or edit branch protection), do not work around it. Tell the maintainer, and give a ready-to-use link instead (e.g. `https://github.com/cfassoni/RecompPro-core/releases/new?tag=vX.Y.Z-rc.N&target=preview&title=vX.Y.Z-rc.N&prerelease=1`).
 
 ## Agent Identification (Required)
 
@@ -17,7 +19,7 @@ Every commit, Pull Request, issue, and GitHub comment created by an agent must i
 
 - **Agent ID fields**:
   - `Agent-Id`: the agent's short lowercase ID from the registry below.
-  - `Agent-Model`: the exact model ID in use (e.g. `claude-opus-5-5`).
+  - `Agent-Model`: the exact model ID in use, as reported by your environment (e.g. `claude-opus-5-5`). If the environment does not expose an ID, use the model name shown in the agent's settings, lowercase with hyphens; never guess a version.
   - `Agent-Session`: session URL or ID, when the environment exposes one; omit otherwise.
 - **Registry**: `claude` (Claude Code), `agy` (Google Antigravity). New agents (e.g. `codex`, `hermes`, `openbot`) are added here by the maintainer before they start contributing. An agent without a registered ID must ask the maintainer instead of inventing one.
 - **Commits**: append the fields as Git trailers after a blank line at the end of the message, keeping any `Co-Authored-By` trailer your environment adds:
@@ -64,7 +66,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 - **Branch Hierarchy & PR Targets**:
   - All feature and task development must occur on dedicated feature branches (e.g., `feat/<feature-name>`, `fix/<bug-name>`, or the branch name mandated by the environment; see §0).
   - Pull Requests from feature branches must **ALWAYS** target the **`preview`** branch.
-  - Direct pushes to `main` or `preview` are strictly forbidden. Branch protection on both branches requires a Pull Request (and, on `preview`, a green `Next.js Tests, Build & Lint` check), with no admin bypass.
+  - Direct pushes to `main` or `preview` are strictly forbidden. Branch protection on both branches requires a Pull Request (and, on `preview`, a green `Next.js Tests, Build & Lint` check), with no admin bypass. CI also runs `Docker Image Build` and `Validate PR Title` on every PR; treat any red check as blocking even if it is not marked required.
   - The `main` branch is strictly reserved for release cutovers promoted from `preview`.
 
 - **Semantic Pull Request & Release Titles**:
@@ -94,7 +96,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
       - Same cycle / pre-release fix candidate ➔ increment `rc.(N+1)` on the same `X.Y.Z`.
       - Next patch bump on `preview` ➔ `X.Y.(Z+1)-rc.1` (if currently on `X.Y.Z`), or finalize `X.Y.Z-rc.1` if already staged.
       - Next minor bump on `preview` ➔ `X.(Y+1).0-rc.1`.
-  - **Full Streamlined Pre-Release Flow:** `chore/bump-vX.Y.Z-rc.N` off `preview` ➔ `npm run version:bump X.Y.Z-rc.N` + `npm run mcp:build-plugins` (`--check`) ➔ verify (`lint`, `test`, `build`) ➔ commit ➔ push ➔ PR targeting `preview` ➔ merge into `preview` once the maintainer approves ➔ create the GitHub pre-release `vX.Y.Z-rc.N` targeting `preview`, marked as pre-release, with the title strictly equal to the version code.
+  - **Full Streamlined Pre-Release Flow:** `chore/bump-vX.Y.Z-rc.N` off `preview` ➔ `npm run version:bump X.Y.Z-rc.N` + `npm run mcp:build-plugins` (`--check`) ➔ verify (`lint`, `test`, `build`) ➔ commit ➔ push ➔ PR targeting `preview` ➔ merge into `preview` once the maintainer approves ➔ create the GitHub pre-release `vX.Y.Z-rc.N` targeting `preview` (or, if your environment cannot create releases, hand the maintainer the prefilled link from §0), marked as pre-release, with the title strictly equal to the version code.
   - Publishing the pre-release GitHub Release triggers `release.yml`, which pushes the multi-arch image to GHCR with tags `X.Y.Z-rc.N`, `sha-*` and the moving `preview` tag. Pre-releases must **NEVER** move the `latest` tag (guarded by `github.event.release.prerelease`) and never require a PR to `main`.
   - The final release still follows the Streamlined Release Cutover Workflow (`preview` ➔ `main`, human merge, GitHub Release `vX.Y.Z` targeting `main`).
 
@@ -132,7 +134,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 
 - **100% Pure Node.js Toolchain (Zero Python)**:
   - The application runtime and developer tooling are strictly Node.js 26 and TypeScript.
-  - Version bumping is managed via `npm run version:bump <version>` (updating `VERSION`, `package.json`, `Version.tsx`, and `Version.test.tsx`), immediately followed by `npm run mcp:build-plugins` and `npm run mcp:build-plugins -- --check` to keep `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and `plugins/recomp-pro/*` aligned with `VERSION`.
+  - Version bumping is managed via `npm run version:bump <version>` (updating `VERSION`, `package.json`, `package-lock.json`, `Version.tsx`, and `Version.test.tsx`), immediately followed by `npm run mcp:build-plugins` and `npm run mcp:build-plugins -- --check` to keep `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and `plugins/recomp-pro/*` aligned with `VERSION`.
 
 - **Database Migrations (Drizzle ORM)**:
   - Schema changes in `src/db/schema.ts` must include corresponding Drizzle migration scripts generated via `npm run db:generate`.
@@ -149,6 +151,10 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 
 - **Dynamic Runtime Configuration (Zero-Rebuild Flags)**:
   - Feature flags (like `ENABLE_WIP_PAGES`) must be read on the server (`layout.tsx`) and injected into context/props so that environment variable changes in `docker-compose.yml` take effect upon container restart without requiring Docker image rebuilds.
+
+- **Server Secrets**:
+  - `SECRET_KEY` (or `JWT_SECRET`) is required in production; `src/lib/secrets.ts` makes the server exit at startup when it is missing, shorter than 16 characters, or the legacy default. Never reintroduce a hardcoded fallback secret in code or compose files; compose files use `${SECRET_KEY:?...}`.
+  - Changing `SECRET_KEY` or `INTEGRATIONS_ENCRYPTION_KEY` on an existing install signs users out and/or requires reconnecting integrations (see `DEPLOYMENT.md#secrets`); call this out in any PR that touches them.
 
 - **Brand Sanitization in Client Storage**:
   - Never use legacy branding identifiers (`fitdays*`) in client-accessible storage (`localStorage`, session cookies, URL query params). Always use active brand namespaces (`recomp_pro_*` / `recomp_*`).
@@ -187,7 +193,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 ### DOs
 
 - **DO** keep all active work isolated on dedicated `feat/*` or `fix/*` branches (or the branch name mandated by the environment).
-- **DO** run and pass `npm run lint`, `npm test`, and `npm run build` before presenting completed work; also run `docker compose build` when Docker is available, and say so when it is not.
+- **DO** run and pass `npm run lint`, `npm test`, and `npm run build` before presenting completed work; also run `docker compose build` when Docker is available (Compose requires `SECRET_KEY`, e.g. `SECRET_KEY="$(openssl rand -hex 32)" docker compose build`), and say so when it is not.
 - **DO** identify yourself in every commit, PR, issue, and comment as defined in **Agent Identification**.
 - **DO** leave functional testing to the maintainer on release candidates (`vX.Y.Z-rc.N`) before any release to `main`.
 - **DO** reference issues with `Refs #64` in feature PRs and commits; use `Closes #64` only in Release PRs to `main`, then close those issues after the release merge.
