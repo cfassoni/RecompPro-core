@@ -25,7 +25,7 @@ Recomp Pro is built as a single-container Next.js 16 (Node.js 22) monolith with 
          - DATABASE_URL=file:/app/data/recomp_pro.db
          - UPLOAD_DIR=/app/data/uploads/profile_pics
          - REPORTS_DIR=/app/data/uploads/reports
-         - JWT_SECRET=${SECRET_KEY:-recomp_pro_super_secret_key_12345_change_in_production}
+         - JWT_SECRET=${SECRET_KEY:?SECRET_KEY is required - generate one with: openssl rand -hex 32}
          - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
          - INTEGRATIONS_ENCRYPTION_KEY=${INTEGRATIONS_ENCRYPTION_KEY:-}
          - MAILGUN_API_KEY=${MAILGUN_API_KEY:-}
@@ -42,17 +42,24 @@ Recomp Pro is built as a single-container Next.js 16 (Node.js 22) monolith with 
      recomp_pro_data:
        name: recomp_pro_data
    ```
-3. Start the stack:
+3. Create a `.env` file next to the compose file with your secrets (see [`.env.example`](./.env.example) and [Secrets](#secrets) below):
+   ```bash
+   cp .env.example .env
+   # then fill in SECRET_KEY (required) and INTEGRATIONS_ENCRYPTION_KEY (recommended):
+   openssl rand -hex 32
+   ```
+4. Start the stack:
    ```bash
    docker compose -f docker-compose.prod.yml up -d
    ```
-4. Access the application at `http://<your-server-ip>` or `http://localhost`.
+   Compose refuses to start the stack if `SECRET_KEY` is not set.
+5. Access the application at `http://<your-server-ip>` or `http://localhost`.
 
 ### Option B: Portainer Stack Deployment
 
 1. Open Portainer and navigate to **Stacks ➔ Add stack**.
 2. Name the stack `recomp-pro` and paste the YAML definition from **Option A** into the **Web editor**.
-3. Under **Environment variables**, define your production secrets (at minimum `SECRET_KEY` and `NEXT_PUBLIC_APP_URL`; optionally `MAILGUN_API_KEY` and `MAILGUN_DOMAIN`).
+3. Under **Environment variables**, define your production secrets: `SECRET_KEY` (required), `INTEGRATIONS_ENCRYPTION_KEY` (recommended) and `NEXT_PUBLIC_APP_URL`; optionally `MAILGUN_API_KEY` and `MAILGUN_DOMAIN`. The same applies to Arcane or any other stack manager.
 4. Click **Deploy the stack**.
 5. Because the `recomp_pro_data` volume specifies an explicit `name: recomp_pro_data`, Portainer will always bind to the exact named volume `recomp_pro_data` without prefixing the stack name.
 
@@ -68,15 +75,28 @@ All runtime configuration variables are read dynamically on the server at reques
 | `DATABASE_URL` | `file:/app/data/recomp_pro.db` | SQLite database file URI inside the persistent volume. |
 | `UPLOAD_DIR` | `/app/data/uploads/profile_pics` | Directory for user profile avatars. |
 | `REPORTS_DIR` | `/app/data/uploads/reports` | Directory for PDF/image bioimpedance reports attached to scan records. |
-| `JWT_SECRET` / `SECRET_KEY` | *(fallback dev key)* | Secret key used to sign JWT session and guest share tokens. **Always set a strong random string in production.** |
+| `JWT_SECRET` / `SECRET_KEY` | **required** | Secret used to sign JWT session and guest share tokens. The server exits at startup in production if it is missing, shorter than 16 characters, or the old built-in default. See [Secrets](#secrets). |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` (24h) | Session JWT expiration window in minutes. |
-| `INTEGRATIONS_ENCRYPTION_KEY` | *(derived from `JWT_SECRET`)* | Optional dedicated key or passphrase for AES-256-GCM envelope encryption of third-party integration credentials at rest. If omitted, securely derived from `JWT_SECRET` via HKDF-SHA256. |
+| `INTEGRATIONS_ENCRYPTION_KEY` | *(derived from `JWT_SECRET`)* | Recommended. Dedicated key (64 hex chars, 44-char base64, or a passphrase) for AES-256-GCM encryption of third-party integration credentials at rest. If omitted, derived from `JWT_SECRET` via HKDF-SHA256. See [Secrets](#secrets). |
 | `ENABLE_WIP_PAGES` | `false` (`true` in dev) | Dynamically toggles preview/WIP navigation items and dashboard cards (`Nutrition`, `Activities`) without rebuilding the image. |
 | `NEXT_PUBLIC_APP_URL` | `http://localhost` | Base URL used when generating email verification and password reset links. |
 | `MAILGUN_API_KEY` | *(empty)* | Mailgun API key for transactional emails (verification codes, password resets, security alerts). When empty, emails are logged to container stdout. |
 | `MAILGUN_DOMAIN` | *(empty)* | Mailgun sending domain. |
 | `MAILGUN_API_BASE_URL` | `https://api.mailgun.net/v3` | Mailgun API base endpoint (`https://api.eu.mailgun.net/v3` for EU domains). |
 | `MAIL_FROM_ADDRESS` | `Recomp Pro <noreply@recomppro.local>` | Sender address for transactional emails. |
+
+---
+
+### Secrets
+
+| Variable | Required | Generate with | What changing it on an existing install does |
+| :--- | :---: | :--- | :--- |
+| `SECRET_KEY` | Yes | `openssl rand -hex 32` | Invalidates every session and guest share link: all users must sign in again. If `INTEGRATIONS_ENCRYPTION_KEY` is **not** set, stored integration credentials can no longer be decrypted and every integration must be reconnected. |
+| `INTEGRATIONS_ENCRYPTION_KEY` | Recommended | `openssl rand -hex 32` | Stored integration credentials can no longer be decrypted; every integration must be reconnected. |
+
+- Set `INTEGRATIONS_ENCRYPTION_KEY` on new installs so that rotating `SECRET_KEY` later only signs users out.
+- On an existing install that never set `INTEGRATIONS_ENCRYPTION_KEY`, adding it has the same effect as changing it: integrations must be reconnected once.
+- Keep both values in a password manager or your stack manager's secret store, and back them up together with the data volume. Never commit them.
 
 ---
 
@@ -163,7 +183,7 @@ services:
       - DATABASE_URL=file:/app/data/recomp_pro.db
       - UPLOAD_DIR=/app/data/uploads/profile_pics
       - REPORTS_DIR=/app/data/uploads/reports
-      - JWT_SECRET=${SECRET_KEY:-recomp_pro_super_secret_key_12345_change_in_production}
+      - JWT_SECRET=${SECRET_KEY:?SECRET_KEY is required - generate one with: openssl rand -hex 32}
       - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
       - MAILGUN_API_KEY=${MAILGUN_API_KEY:-}
       - MAILGUN_DOMAIN=${MAILGUN_DOMAIN:-}
