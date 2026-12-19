@@ -103,8 +103,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Pre-releases (e.g. v0.8.2-rc.1) must never move `latest`; the `{{major}}.{{minor}}`
-      # tag is already skipped by metadata-action for semver pre-release versions.
+      # Pre-releases (e.g. v0.8.2-rc.1) must never move `latest`; they move the `preview`
+      # tag instead. The `{{major}}.{{minor}}` tag is already skipped by metadata-action
+      # for semver pre-release versions.
       - name: Extract metadata for App
         id: meta-app
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -115,6 +116,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
             type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+            type=raw,value=preview,enable=${{ github.event.release.prerelease == true }}
 
       - name: Create manifest list and push
         working-directory: /tmp/digests
