@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { vi, describe, it, expect } from "vitest";
 import Version from "../Version";
 
-const VERSION = "0.9.0-rc.3";
+const VERSION = "0.9.0-rc.4";
 
 // Mock react-i18next
 vi.mock("react-i18next", () => ({
