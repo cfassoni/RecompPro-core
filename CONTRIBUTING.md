@@ -34,6 +34,7 @@ feat/* | fix/* | docs/* | chore/* (Isolated branches)
 > Coding agents follow the additional rules in [AGENTS.md](AGENTS.md), including the agent identification trailers for commits, PRs, and issues.
 
 - **Feature & Fix Branches**: Always branch off the latest `preview` branch (`git checkout -b feat/<name> preview`).
+- **Merge Method**: Pull Requests are squash-merged, one topic per PR.
 - **Pull Request Target**: All feature, fix, and documentation Pull Requests **must target `preview`** (`--base preview`). Direct pushes to `preview` or `main` are forbidden and blocked by branch protection.
 - **Issue Linking**: `preview` is the default branch, so closing keywords there would close issues before release testing. Feature and fix PRs reference issues with `Refs #<issue>`; the Release PR (`preview` ➔ `main`) lists `Closes #<issue>` for every delivered issue, and those issues are closed once the release is merged.
 
