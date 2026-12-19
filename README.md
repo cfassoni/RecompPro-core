@@ -22,7 +22,7 @@
 
 Recomp Pro runs as a single-container full-stack monolith:
 
-- **Runtime & Framework**: Node.js 22+ & Next.js 16 (App Router, React 19, TypeScript)
+- **Runtime & Framework**: Node.js 26 & Next.js 16 (App Router, React 19, TypeScript)
 - **Styling & Design System**: Tailwind CSS v4 (*Kinetic Indigo* theme with dark/light mode)
 - **Database & ORM**: Local SQLite (`recomp_pro.db`) via `@libsql/client` and Drizzle ORM (automatic migrations on container startup via `src/instrumentation.ts`)
 - **Authentication**: Stateless JWT (`jose`), `bcryptjs` password hashing, and 6-digit OTP email verification
@@ -61,7 +61,7 @@ For Portainer stack deployment, runtime environment variables (`ENABLE_WIP_PAGES
 
 ## Local Development
 
-Requires **Node.js 22+**.
+Requires **Node.js 26**.
 
 ```bash
 # 1. Install dependencies

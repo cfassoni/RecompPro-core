@@ -1,5 +1,54 @@
 # Workspace Agent Rules
 
+These rules apply to every coding agent working on this repository (Claude Code, Google Antigravity, and any agent adopted later). `CLAUDE.md` imports this file; other agents read it directly.
+
+## 0. Execution Environment (Cloud-First, Agent-Agnostic)
+
+- Agents run in ephemeral cloud environments. Do not assume a fixed local machine, a persistent working copy, or tools installed on the maintainer's desktop.
+- Use the Git and GitHub credentials provided by the execution environment. Never rely on personal SSH keys, global host credentials, or locally installed plugins.
+- Rules in this file describe required outcomes (e.g. "open a PR targeting `preview`"), not specific tools. Use whichever CLI or API your environment supports to achieve them.
+- If your environment mandates a branch name (e.g. `claude/*`), use it; otherwise use `<type>/<slug>` (`feat/`, `fix/`, `docs/`, `chore/`). The Conventional Commits type always appears in the PR title, which is what CI validates.
+- Anything not committed and pushed is lost when the environment is reclaimed. Push work-in-progress branches before ending a session.
+- Always state which verification steps ran and which could not run in your environment (e.g. no Docker daemon).
+
+## Agent Identification (Required)
+
+Every commit, Pull Request, issue, and GitHub comment created by an agent must identify the agent. GitHub may show the maintainer's account as the author, so identification lives in the content itself.
+
+- **Agent ID fields**:
+  - `Agent-Id`: the agent's short lowercase ID from the registry below.
+  - `Agent-Model`: the exact model ID in use (e.g. `claude-opus-5-5`).
+  - `Agent-Session`: session URL or ID, when the environment exposes one; omit otherwise.
+- **Registry**: `claude` (Claude Code), `agy` (Google Antigravity). New agents (e.g. `codex`, `hermes`, `openbot`) are added here by the maintainer before they start contributing. An agent without a registered ID must ask the maintainer instead of inventing one.
+- **Commits**: append the fields as Git trailers after a blank line at the end of the message, keeping any `Co-Authored-By` trailer your environment adds:
+
+  ```text
+  feat: add weekly volume chart to workout stats
+
+  Adds a stacked bar chart of weekly training volume per muscle group.
+
+  Closes #190
+
+  Agent-Id: claude
+  Agent-Model: claude-opus-5-5
+  Agent-Session: https://claude.ai/code/session_...
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  ```
+
+  Query with `git log --format='%h %(trailers:key=Agent-Id,valueonly) %s'`.
+- **Pull Requests and issues**: start the body (after any attribution lines your environment requires) with:
+
+  ```markdown
+  <!-- agent-id: <Agent-Id>/<Agent-Model> -->
+  **Agent:** <Agent-Id> · **Model:** <Agent-Model> · **Session:** <Agent-Session>
+  ```
+
+  and apply the label `agent:<Agent-Id>` (e.g. `agent:claude`, `agent:agy`).
+- **Comments**: end with `— <Agent-Id> (<Agent-Model>)`.
+- Never impersonate another agent or the maintainer, and never remove another agent's identification when editing a PR or issue.
+
+---
+
 ## 1. Development & Branching Hierarchy
 
 ```
@@ -13,25 +62,29 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 ```
 
 - **Branch Hierarchy & PR Targets**:
-  - All feature and task development must occur on dedicated feature branches (e.g., `feat/<feature-name>`, `fix/<bug-name>`).
-  - Pull Requests from feature branches must **ALWAYS** target the **`preview`** branch (`gh pr create --base preview`).
+  - All feature and task development must occur on dedicated feature branches (e.g., `feat/<feature-name>`, `fix/<bug-name>`, or the branch name mandated by the environment; see §0).
+  - Pull Requests from feature branches must **ALWAYS** target the **`preview`** branch.
   - Direct pushes to `main` or `preview` are strictly forbidden.
   - The `main` branch is strictly reserved for release cutovers promoted from `preview`.
 
 - **Semantic Pull Request & Release Titles**:
   - All Pull Request titles must strictly follow Conventional Commits format (`feat:`, `fix:`, `chore:`, `docs:`, `style:`, `refactor:`, `perf:`, `test:`, `build:`, `ci:`, `revert:`).
   - For Release Pull Requests from `preview` to `main`, always use: `chore(release): v<version> — <summary>` so that PR title semantic validation passes.
-  - For GitHub Releases (`gh release create`), the release `--title` must be **strictly the version code** (e.g., `v0.7.0`), with **no descriptive text or subtitle**.
+  - For GitHub Releases, the release title must be **strictly the version code** (e.g., `v0.7.0`), with **no descriptive text or subtitle**.
 
 - **Link and Close GitHub Issues**:
   - When creating a feature Pull Request targeting `preview`, include closing keywords (`Closes #<issue_number>`) in the PR description for traceability.
-  - Because GitHub only auto-closes issues when a PR targets the default branch (`main`), **every Release Pull Request (`preview` ➔ `main`) must also explicitly list `Closes #<issue_number>` in its body for all issues delivered in that release cycle**.
+  - Because GitHub only auto-closes issues when a PR targets the default branch, and `main` holds the production history, **every Release Pull Request (`preview` ➔ `main`) must also explicitly list `Closes #<issue_number>` in its body for all issues delivered in that release cycle**.
+
+- **Testing Model (Release Candidates, Not Branches)**:
+  - The maintainer tests release candidates, not feature branches. After review and green CI, PRs are merged into `preview` on the maintainer's approval; a pre-release bump (`vX.Y.Z-rc.N`) publishes the image to GHCR, and the maintainer pulls it on the VPS (Arcane/podman) to test.
+  - Fixes found while testing a release candidate go into a new branch and ship in the next `rc.N`.
 
 - **Streamlined Release Cutover Workflow**:
   - Once the user initiates a release and confirms the target version (`vX.Y.Z`), do NOT pause for separate micro-approvals on intermediate commits, branch pushes, or tag creation:
-    1. Automatically create `chore/bump-vX.Y.Z` off `preview`, sync `origin/main` ancestry (`git merge --no-edit origin/main`), run `npm run version:bump X.Y.Z`, run `npm run mcp:build-plugins` and `npm run mcp:build-plugins -- --check`, verify build/tests, commit, push `chore/bump-vX.Y.Z`, and open the PR targeting `preview`. Output the PR URL and wait for the user's manual merge.
-    2. As soon as the user confirms the bump PR is merged into `preview`, immediately pull `origin/preview` and open the Release PR (`preview` ➔ `main`). Output the PR URL and wait for the user's manual merge.
-    3. As soon as the user confirms the Release PR is merged into `main`, immediately create the GitHub Release and tag (`gh release create vX.Y.Z --target main --title "vX.Y.Z"`).
+    1. Create `chore/bump-vX.Y.Z` off `preview` (or the environment-mandated branch), sync `origin/main` ancestry (`git merge --no-edit origin/main`), run `npm run version:bump X.Y.Z`, run `npm run mcp:build-plugins` and `npm run mcp:build-plugins -- --check`, verify build/tests, commit, push, and open the PR targeting `preview`. Output the PR URL and wait for the user's manual merge.
+    2. As soon as the user confirms the bump PR is merged into `preview`, update from `origin/preview` and open the Release PR (`preview` ➔ `main`). Output the PR URL and wait for the user's manual merge.
+    3. As soon as the user confirms the Release PR is merged into `main`, create the GitHub Release and tag `vX.Y.Z` targeting `main`, titled exactly `vX.Y.Z`.
 
 - **Provisional Pre-Release Bumps (`-rc.N`) on `preview`**:
   - **Default Rule for Bumps in `preview`:** Unless the user **explicitly** initiates a production release cutover to `main`, **every** version bump requested during `preview` work (e.g., *"novo bump minor/patch"*, *"bump para testar na preview"*) MUST use a pre-release version `vX.Y.Z-rc.N` (dot before `N`, starting at `1` for each new `X.Y.Z` target — e.g., `0.8.2-rc.1` ➔ new minor `0.9.0-rc.1`, or next fix candidate `0.9.0-rc.2` — NEVER a bare `vX.Y.Z`).
@@ -40,43 +93,44 @@ feat/* | fix/* | docs/* (Isolated feature branches)
       - Same cycle / pre-release fix candidate ➔ increment `rc.(N+1)` on the same `X.Y.Z`.
       - Next patch bump on `preview` ➔ `X.Y.(Z+1)-rc.1` (if currently on `X.Y.Z`), or finalize `X.Y.Z-rc.1` if already staged.
       - Next minor bump on `preview` ➔ `X.(Y+1).0-rc.1`.
-  - **Full Streamlined Pre-Release Flow:** `chore/bump-vX.Y.Z-rc.N` off `preview` ➔ `npm run version:bump X.Y.Z-rc.N` + `npm run mcp:build-plugins` (`--check`) ➔ verify (`lint`, `test`, `build`) ➔ commit ➔ `git_push` ➔ PR targeting `preview` ➔ agent-merge PR into `preview` via `github-app` MCP ➔ switch to `preview` & `git_pull` ➔ `gh release create vX.Y.Z-rc.N --target preview --prerelease --title "vX.Y.Z-rc.N"` (using `github-app` MCP `gh_run` with `body_flag: "--notes-file"` and `--title` strictly equal to the version code).
+  - **Full Streamlined Pre-Release Flow:** `chore/bump-vX.Y.Z-rc.N` off `preview` ➔ `npm run version:bump X.Y.Z-rc.N` + `npm run mcp:build-plugins` (`--check`) ➔ verify (`lint`, `test`, `build`) ➔ commit ➔ push ➔ PR targeting `preview` ➔ merge into `preview` once the maintainer approves ➔ create the GitHub pre-release `vX.Y.Z-rc.N` targeting `preview`, marked as pre-release, with the title strictly equal to the version code.
   - Publishing the pre-release GitHub Release triggers `release.yml`, which pushes the multi-arch image to GHCR with tags `X.Y.Z-rc.N` and `sha-*`. Pre-releases must **NEVER** move the `latest` tag (guarded by `github.event.release.prerelease`) and never require a PR to `main`.
-  - The final release still follows the Streamlined Release Cutover Workflow (`preview` ➔ `main`, human merge, `gh release create vX.Y.Z --target main`).
+  - The final release still follows the Streamlined Release Cutover Workflow (`preview` ➔ `main`, human merge, GitHub Release `vX.Y.Z` targeting `main`).
 
 - **Streamlined Post-Approval Feature Delivery Flow**:
-  - Once the user confirms local tests passed and approves shipping/proceeding (e.g., `"testado, commit, PR, merge e prossiga"`), do NOT pause between opening the PR and merging into `preview`:
-    1. Commit on the feature branch, push via `github-app` MCP (`git_push`), open the PR targeting `preview` (`gh pr create --base preview`), and immediately merge it into `preview` via `github-app` MCP (`gh pr merge <number> --merge`, permitted by `allow_merge_branches: ["preview"]`).
-    2. Switch to local `preview`, pull `origin/preview` via `git_pull`, create the next `feat/*` branch off `preview`, and proceed immediately with the next milestone.
+  - Once the maintainer approves shipping (e.g., `"aprovado, merge e prossiga"`), do NOT pause between opening the PR and merging into `preview`:
+    1. Commit on the feature branch, push, open the PR targeting `preview`, and merge it into `preview`.
+    2. Update from `origin/preview`, create the next branch off `preview`, and proceed immediately with the next milestone.
 
 - **Zero-Polling on Remote CI/CD & GitHub Procedures (Token Conservation)**:
-  - Do NOT poll or loop checking status of GitHub Actions workflows, CI runs, PR checks, or release image builds.
-  - Once a remote action requiring asynchronous human review/merge (`gh pr create` for `main` release PRs or unapproved PRs, `gh release create`) is executed, output the relevant GitHub URL to the user and immediately end the turn. The user will monitor remote status asynchronously and return to the agent if any follow-up is needed.
+  - Do NOT poll, sleep, or loop checking status of GitHub Actions workflows, CI runs, PR checks, or release image builds.
+  - If your environment offers event subscriptions for PR activity (CI results, reviews, comments), use them instead of polling.
+  - Once a remote action requiring asynchronous human review/merge (release PRs to `main`, unapproved PRs, GitHub Releases) is executed, output the relevant GitHub URL to the user and immediately end the turn. The user will monitor remote status asynchronously and return to the agent if any follow-up is needed.
 
 ---
 
 ## 2. Hard Autonomy Boundaries (The Approval Gates)
 
-| Action                                                      | Allowed Autonomously? | Protocol / Requirement                                                                                                                                                                            |
-| :---------------------------------------------------------- | :-------------------: | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Researching codebase / reading files**                    |   **YES**       | Proactive exploration.                                                                                                                                                                            |
-| **Editing code files locally**                              |    **YES**       | Keep changes isolated and focused on the active task.                                                                                                                                             |
-| **Running verification suite (`lint`, `test`, `build`)**    |   **YES**       | Always verify before declaring work complete.                                                                                                                                                     |
-| **Creating local feature branch (`fix/*`, `feat/*`)**       |   **YES**       | Always branch off latest `preview`.                                                                                                                                                               |
-| **Committing locally on feature branch**                    |   **YES**       | Use Conventional Commits (`feat:`, `fix:`, `chore:`).                                                                                                                                             |
-| **Merging feature branch locally into `preview` or `main`** |  **NEVER**      | **Requires explicit written user approval after user testing.**                                                                                                                                   |
-| **Pushing feature branch & Opening PR to `preview`**        |    **YES**            | Allowed autonomously on isolated branches (`feat/*`, `fix/*`, `docs/*`) after passing local verification; always target `preview`.                                                                |
-| **Merging PRs into `preview` (`gh pr merge`)**              | **ON APPROVAL**       | Permitted via `github-app` MCP (`allow_merge_branches: ["preview"]`) immediately after user test/ship approval.                                                                                   |
-| **Pre-Release Bump & Tag (`vX.Y.Z-rc.N` on `preview`)**     | **ON BUMP REQUEST**   | Default for any version bump requested on `preview`. Agent-mergeable into `preview`; followed immediately by `gh release create vX.Y.Z-rc.N --target preview --prerelease`.                       |
-| **Final Release Bump PR, Release PR & Tag (`vX.Y.Z` on `main`)** | **ON MAIN RELEASE** | Only when user explicitly initiates a production release to `main`: execute bump PR (`➔ preview`), Release PR (`➔ main`), wait for human merge into `main`, then create final GitHub Release.     |
-| **Pushing or Merging into `main`**                          |   **NEVER**           | **Human-only.** Strictly performed manually by the user — enforced both as a project rule and by the `github-app` profile policy.                                                                 |
+| Action | Allowed Autonomously? | Protocol / Requirement |
+| :--- | :---: | :--- |
+| **Researching codebase / reading files** | **YES** | Proactive exploration. |
+| **Editing code files** | **YES** | Keep changes isolated and focused on the active task. |
+| **Running verification suite (`lint`, `test`, `build`)** | **YES** | Always verify before declaring work complete; report any step your environment could not run. |
+| **Starting the app inside the agent's own environment for smoke tests** | **YES** | Automated checks (curl, Playwright) against an instance the agent started. Never probe the maintainer's environments. |
+| **Creating a feature branch (`fix/*`, `feat/*`)** | **YES** | Always branch off latest `preview`. |
+| **Committing on a feature branch** | **YES** | Use Conventional Commits plus the Agent Identification trailers. |
+| **Pushing feature branch & Opening PR to `preview`** | **YES** | Allowed on isolated branches after passing verification; always target `preview`. |
+| **Merging PRs into `preview`** | **ON APPROVAL** | Only after the maintainer's explicit approval in the current conversation, with CI green. |
+| **Pre-Release Bump & Tag (`vX.Y.Z-rc.N` on `preview`)** | **ON BUMP REQUEST** | Default for any version bump requested on `preview`. Followed by the GitHub pre-release `vX.Y.Z-rc.N` targeting `preview`. |
+| **Final Release Bump PR, Release PR & Tag (`vX.Y.Z` on `main`)** | **ON MAIN RELEASE** | Only when the user explicitly initiates a production release to `main`: bump PR (`➔ preview`), Release PR (`➔ main`), wait for human merge into `main`, then create the final GitHub Release. |
+| **Pushing or Merging into `main`** | **NEVER** | **Human-only.** Agents must not merge, push to, or open a merge path into `main` other than the Release PR. Agents often act with the maintainer's token, so this rule is enforced by instruction and must never be bypassed. |
 
 ---
 
 ## 3. Technical & Architectural Invariants
 
 - **100% Pure Node.js Toolchain (Zero Python)**:
-  - The application runtime and developer tooling are strictly Node.js 22+ and TypeScript.
+  - The application runtime and developer tooling are strictly Node.js 26 and TypeScript.
   - Version bumping is managed via `npm run version:bump <version>` (updating `VERSION`, `package.json`, `Version.tsx`, and `Version.test.tsx`), immediately followed by `npm run mcp:build-plugins` and `npm run mcp:build-plugins -- --check` to keep `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and `plugins/recomp-pro/*` aligned with `VERSION`.
 
 - **Database Migrations (Drizzle ORM)**:
@@ -101,10 +155,6 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 - **Infrastructure & Operational Logging**:
   - All Node.js server logging and Docker container shell commands/init containers must format timestamps with `[YYYY-MM-DD HH:MM:SS]` for observability.
   - Always specify explicit `name` properties for Docker named volumes (e.g., `volumes: recomp_pro_data: name: recomp_pro_data`) to prevent Docker Compose from prefixing project names.
-
-- **GitHub App Authentication**:
-  - Use the `github-app` plugin / MCP server (profile `recomp-pro-core`) and its `github-app` skill for all authenticated remote Git and GitHub operations.
-  - Fall back to the `github-app` CLI only in environments without MCP support; never rely on personal SSH keys or global host credentials.
 
 - **MCP Feature Parity Invariant (`docs/MCP_SERVER_SPEC.md` §5.3 & §7.4)**:
   - New backend domain capabilities must be implemented in `src/lib/services/<domain>Service.ts` first, with `/api/*` Route Handlers acting as thin HTTP adapters, and evaluated/exposed in `src/lib/mcp/modules/<domain>.ts` (registered in `ALL_MCP_MODULES` and verified by `src/lib/mcp/__tests__/registry.test.ts`).
@@ -135,28 +185,30 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 
 ### DOs
 
-- **DO** keep all active work isolated on dedicated `feat/*` or `fix/*` branches.
-- **DO** run and pass the full local verification suite (`npm run lint`, `npm test`, `npm run build`, `docker compose build`) before presenting completed work.
-- **DO** leave the testing and validation in the hands of the user before suggesting any branch merges or remote actions.
+- **DO** keep all active work isolated on dedicated `feat/*` or `fix/*` branches (or the branch name mandated by the environment).
+- **DO** run and pass `npm run lint`, `npm test`, and `npm run build` before presenting completed work; also run `docker compose build` when Docker is available, and say so when it is not.
+- **DO** identify yourself in every commit, PR, issue, and comment as defined in **Agent Identification**.
+- **DO** leave functional testing to the maintainer on release candidates (`vX.Y.Z-rc.N`) before any release to `main`.
 - **DO** link and close GitHub issues in PR bodies using standard keywords (e.g., `Closes #64`).
 - **DO** use `chore(release): vX.Y.Z — ...` for release PR titles to satisfy Semantic PR CI checks.
-- **DO** output the GitHub action URL directly upon creating PRs or releases and yield immediately without entering polling loops.
-- **DO** ensure Docker volumes use explicit names (e.g., `recomp_pro_data`) and legacy volumes use `external: true` for Portainer compatibility.
+- **DO** output the GitHub URL directly upon creating PRs or releases and yield immediately without entering polling loops.
+- **DO** ensure Docker volumes use explicit names (e.g., `recomp_pro_data`) and legacy volumes use `external: true` for Portainer/Arcane compatibility.
 - **DO** write comprehensive unit/integration tests for every newly added feature or bug fix.
-- **DO** consult [docs/UI_AND_I18N_GUIDELINES.md](file:///home/cfassoni/Projects/RecompPro-core/docs/UI_AND_I18N_GUIDELINES.md) and ai-memory for UI consistency, locale-aware formatting, and integration standards.
-- **DO** use the `github-app` plugin / MCP server (profile `recomp-pro-core`) and its skill for all remote Git and GitHub operations.
+- **DO** consult [docs/UI_AND_I18N_GUIDELINES.md](docs/UI_AND_I18N_GUIDELINES.md) for UI consistency, locale-aware formatting, and integration standards.
+- **DO** push work before ending a session; the environment's working copy is not persistent.
 
 ### DON'Ts
 
-- **DON'T EVER** push directly to `main` or merge PRs into `main` — promotions to `main` are strictly human-only (enforced by project rule and `github-app` policy).
-- **DON'T EVER** rely on personal SSH keys or global host credentials for remote Git/GitHub operations.
-- **DON'T EVER** merge a feature branch into local `preview` or `main` before the user has finished testing on the feature branch.
+- **DON'T EVER** push directly to `main` or merge PRs into `main` — promotions to `main` are strictly human-only.
+- **DON'T EVER** rely on personal SSH keys, global host credentials, or tools that only exist on the maintainer's machine.
+- **DON'T EVER** merge a PR into `preview` without the maintainer's explicit approval.
 - **DON'T EVER** target `main` directly for feature PRs (all feature PRs must target `preview`).
 - **DON'T EVER** poll or wait in loops for GitHub Actions, CI checks, or release image builds.
+- **DON'T EVER** invent an `Agent-Id`, use another agent's ID, or omit agent identification.
 - **DON'T EVER** perform synchronous language resets inside component render bodies based on static SSR props.
 - **DON'T EVER** strip unit indicators (`%`, `kg`) before classifying spreadsheet columns with overlapping names.
 - **DON'T EVER** introduce Python scripts or `uv` dependencies into the repository.
 - **DON'T EVER** import `react-i18next` inside Next.js Server Components.
 - **DON'T EVER** delete Git branches without explicit user instruction.
 - **DON'T EVER** attempt large "big-bang" architectural changes in a single step; always deliver in testable, incremental milestones.
-- **DON'T EVER** run `curl` or probe commands against localhost after starting Docker containers; let the user test directly in their browser.
+- **DON'T EVER** probe the maintainer's own environments (VPS, desktop) with `curl` or similar; smoke tests run only against instances the agent started in its own environment.
