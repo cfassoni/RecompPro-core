@@ -87,10 +87,17 @@ When modifying `src/db/schema.ts`:
 
 ## 6. Release Process
 
-To prepare a new release on `preview` before promoting to `main`:
+Releases are cut by merging a version bump; the GitHub Release and the image are created automatically.
 
 ```bash
-npm run version:bump <major.minor.patch>
+npm run version:bump <X.Y.Z-rc.N | X.Y.Z>
+npm run mcp:build-plugins
+npm run mcp:build-plugins -- --check
 ```
 
-This script updates `VERSION`, `package.json`, and `src/components/Version.tsx` in lockstep. Once merged into `main` and published as a GitHub Release (`v<version>`), `.github/workflows/release.yml` automatically builds and publishes multi-architecture Docker images (`linux/amd64` and `linux/arm64`) to `ghcr.io/cfassoni/recomppro-core/app`.
+The bump script updates `VERSION`, `package.json`, `package-lock.json`, `src/components/Version.tsx` and its test in lockstep. Open the bump PR against `preview`. Only the bump PR may change `VERSION`.
+
+- Merging a `X.Y.Z-rc.N` bump into `preview` makes `.github/workflows/auto-release.yml` create the pre-release `vX.Y.Z-rc.N` and publish the image with tags `X.Y.Z-rc.N`, `sha-*` and `preview`.
+- Merging the Release PR (`preview` ➔ `main`) with a final `X.Y.Z` makes it create the release `vX.Y.Z` and publish `X.Y.Z`, `X.Y`, `sha-*` and `latest`.
+
+Images are multi-architecture (`linux/amd64`, `linux/arm64`) on `ghcr.io/cfassoni/recomppro-core/app`. To re-publish an existing release, run **Actions ➔ Publish Release Artifacts** with its tag.

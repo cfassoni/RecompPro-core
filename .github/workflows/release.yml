@@ -1,13 +1,34 @@
 name: Publish Release Artifacts
 
 on:
+  # Releases created by a person in the GitHub UI.
   release:
     types: [published]
+  # Called by auto-release.yml after it creates the release (a release created
+  # with GITHUB_TOKEN does not trigger the `release` event above).
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v0.9.0-rc.3"
+        required: true
+        type: string
+  # Manual retry for an existing release tag.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)publish, e.g. v0.9.0-rc.3"
+        required: true
+        type: string
 
 permissions:
   contents: read
   packages: write
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  # A tag with a pre-release suffix (-rc.N) is a pre-release; for UI releases,
+  # the release's own pre-release flag also counts.
+  IS_PRERELEASE: ${{ (inputs.tag && contains(inputs.tag, '-')) || github.event.release.prerelease || false }}
 
 jobs:
   build:
@@ -32,6 +53,8 @@ jobs:
 
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -48,6 +71,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.RELEASE_TAG }}
 
       - name: Build and push by digest
         id: build
@@ -103,6 +128,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Resolve the commit the release tag points to, so the `sha-*` tag is right
+      # even when this workflow runs from another ref (workflow_dispatch).
+      - name: Resolve release commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha=$(gh api "repos/${{ github.repository }}/commits/${RELEASE_TAG}" --jq .sha)
+          echo "short=${sha:0:7}" >> "$GITHUB_OUTPUT"
+
       # Pre-releases (e.g. v0.8.2-rc.1) must never move `latest`; they move the `preview`
       # tag instead. The `{{major}}.{{minor}}` tag is already skipped by metadata-action
       # for semver pre-release versions.
@@ -112,11 +147,11 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha
-            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
-            type=raw,value=preview,enable=${{ github.event.release.prerelease == true }}
+            type=semver,pattern={{version}},value=${{ env.RELEASE_TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }}
+            type=raw,value=sha-${{ steps.commit.outputs.short }}
+            type=raw,value=latest,enable=${{ env.IS_PRERELEASE != 'true' }}
+            type=raw,value=preview,enable=${{ env.IS_PRERELEASE == 'true' }}
 
       - name: Create manifest list and push
         working-directory: /tmp/digests
