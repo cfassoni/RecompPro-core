@@ -14,7 +14,7 @@ services:
       - DATABASE_URL=file:/app/data/recomp_pro.db
       - UPLOAD_DIR=/app/data/uploads/profile_pics
       - REPORTS_DIR=/app/data/uploads/reports
-      - JWT_SECRET=${SECRET_KEY:-recomp_pro_super_secret_key_12345_change_in_production}
+      - JWT_SECRET=${SECRET_KEY:?SECRET_KEY is required - generate one with: openssl rand -hex 32}
       - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
       - INTEGRATIONS_ENCRYPTION_KEY=${INTEGRATIONS_ENCRYPTION_KEY:-}
       - MAILGUN_API_KEY=${MAILGUN_API_KEY:-}

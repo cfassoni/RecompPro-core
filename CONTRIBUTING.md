@@ -66,7 +66,8 @@ npm test
 npm run build
 
 # 4. Container Build Verification (when Docker is available)
-docker compose build
+#    Compose requires SECRET_KEY to be set, even just to build (use a .env file or inline):
+SECRET_KEY="$(openssl rand -hex 32)" docker compose build
 ```
 
 If your environment has no Docker daemon (common for cloud agents), state that the container build was not run.

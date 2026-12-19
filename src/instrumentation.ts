@@ -16,6 +16,15 @@ export async function register() {
       };
     }
 
+    // Refuse to start in production without a real server secret (see src/lib/secrets.ts).
+    const { assertServerSecretConfigured } = await import("@/lib/secrets");
+    try {
+      assertServerSecretConfigured();
+    } catch (err) {
+      console.error(`FATAL: ${(err as Error).message}`);
+      process.exit(1);
+    }
+
     try {
       const fs = await import("fs");
       const path = await import("path");

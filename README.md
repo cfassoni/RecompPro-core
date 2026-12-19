@@ -41,15 +41,22 @@ Deploy using the pre-built multi-arch image from GitHub Container Registry:
 git clone https://github.com/cfassoni/RecompPro-core.git
 cd RecompPro-core
 
+# Create .env with your secrets (SECRET_KEY is required)
+cp .env.example .env
+openssl rand -hex 32   # paste into SECRET_KEY; run again for INTEGRATIONS_ENCRYPTION_KEY
+
 # Start the production stack (persists SQLite DB and uploads in the recomp_pro_data volume)
-SECRET_KEY="replace_with_a_strong_random_secret" docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml up -d
 ```
 
 The application will be available at `http://localhost` (port `80`).
 
+`SECRET_KEY` is required: Compose refuses to start without it, and the server exits at startup if it is shorter than 16 characters or set to the old built-in default. `INTEGRATIONS_ENCRYPTION_KEY` is recommended. Changing either on an existing install has side effects (sign-outs, reconnecting integrations); see [Secrets](./DEPLOYMENT.md#secrets) in the Deployment Guide.
+
 ### Build Locally with Docker Compose
 
 ```bash
+cp .env.example .env   # set SECRET_KEY (openssl rand -hex 32)
 docker compose up -d --build
 ```
 
