@@ -11,7 +11,7 @@ These rules apply to every coding agent working on this repository (Claude Code,
 - Anything not committed and pushed is lost when the environment is reclaimed. Push work-in-progress branches before ending a session.
 - Always state which verification steps ran and which could not run in your environment (e.g. no Docker daemon).
 - **Language**: everything written to the repository or GitHub (code, comments, docs, commit messages, PR/issue titles and bodies, GitHub comments, release notes) is in English (en_US). Replies to the maintainer in chat follow the maintainer's language (currently Portuguese).
-- **Environment limits**: if your environment refuses a GitHub operation this file asks for (e.g. some cloud sessions cannot create releases or edit branch protection), do not work around it. Tell the maintainer, and give a ready-to-use link instead (e.g. `https://github.com/cfassoni/RecompPro-core/releases/new?tag=vX.Y.Z-rc.N&target=preview&title=vX.Y.Z-rc.N&prerelease=1`).
+- **Environment limits**: if your environment refuses a GitHub operation this file asks for (e.g. some cloud sessions cannot edit branch protection), do not work around it. Tell the maintainer what is needed and give a ready-to-use link to the setting or page.
 
 ## Agent Identification (Required)
 
@@ -87,7 +87,7 @@ feat/* | fix/* | docs/* (Isolated feature branches)
   - Once the user initiates a release and confirms the target version (`vX.Y.Z`), do NOT pause for separate micro-approvals on intermediate commits, branch pushes, or tag creation:
     1. Create `chore/bump-vX.Y.Z` off `preview` (or the environment-mandated branch), sync `origin/main` ancestry (`git merge --no-edit origin/main`), run `npm run version:bump X.Y.Z`, run `npm run mcp:build-plugins` and `npm run mcp:build-plugins -- --check`, verify build/tests, commit, push, and open the PR targeting `preview`. Output the PR URL and wait for the user's manual merge.
     2. As soon as the user confirms the bump PR is merged into `preview`, update from `origin/preview` and open the Release PR (`preview` ➔ `main`). Output the PR URL and wait for the user's manual merge.
-    3. As soon as the user confirms the Release PR is merged into `main`, create the GitHub Release and tag `vX.Y.Z` targeting `main`, titled exactly `vX.Y.Z`, then close every issue listed with `Closes #N` in the Release PR (see **Link and Close GitHub Issues**).
+    3. Merging the Release PR into `main` makes `auto-release.yml` create the GitHub Release and tag `vX.Y.Z` on the merge commit and publish the image (`latest`, `X.Y`, `X.Y.Z`, `sha-*`). As soon as the user confirms the merge, check that the release exists, then close every issue listed with `Closes #N` in the Release PR (see **Link and Close GitHub Issues**).
 
 - **Provisional Pre-Release Bumps (`-rc.N`) on `preview`**:
   - **Default Rule for Bumps in `preview`:** Unless the user **explicitly** initiates a production release cutover to `main`, **every** version bump requested during `preview` work (e.g., *"novo bump minor/patch"*, *"bump para testar na preview"*) MUST use a pre-release version `vX.Y.Z-rc.N` (dot before `N`, starting at `1` for each new `X.Y.Z` target — e.g., `0.8.2-rc.1` ➔ new minor `0.9.0-rc.1`, or next fix candidate `0.9.0-rc.2` — NEVER a bare `vX.Y.Z`).
@@ -96,8 +96,10 @@ feat/* | fix/* | docs/* (Isolated feature branches)
       - Same cycle / pre-release fix candidate ➔ increment `rc.(N+1)` on the same `X.Y.Z`.
       - Next patch bump on `preview` ➔ `X.Y.(Z+1)-rc.1` (if currently on `X.Y.Z`), or finalize `X.Y.Z-rc.1` if already staged.
       - Next minor bump on `preview` ➔ `X.(Y+1).0-rc.1`.
-  - **Full Streamlined Pre-Release Flow:** `chore/bump-vX.Y.Z-rc.N` off `preview` ➔ `npm run version:bump X.Y.Z-rc.N` + `npm run mcp:build-plugins` (`--check`) ➔ verify (`lint`, `test`, `build`) ➔ commit ➔ push ➔ PR targeting `preview` ➔ merge into `preview` once the maintainer approves ➔ create the GitHub pre-release `vX.Y.Z-rc.N` targeting `preview` (or, if your environment cannot create releases, hand the maintainer the prefilled link from §0), marked as pre-release, with the title strictly equal to the version code.
-  - Publishing the pre-release GitHub Release triggers `release.yml`, which pushes the multi-arch image to GHCR with tags `X.Y.Z-rc.N`, `sha-*` and the moving `preview` tag. Pre-releases must **NEVER** move the `latest` tag (guarded by `github.event.release.prerelease`) and never require a PR to `main`.
+  - **Full Streamlined Pre-Release Flow:** `chore/bump-vX.Y.Z-rc.N` off `preview` ➔ `npm run version:bump X.Y.Z-rc.N` + `npm run mcp:build-plugins` (`--check`) ➔ verify (`lint`, `test`, `build`) ➔ commit ➔ push ➔ PR targeting `preview` ➔ merge into `preview` once the maintainer approves. The merge makes `auto-release.yml` create the GitHub pre-release `vX.Y.Z-rc.N` on the merge commit (title strictly equal to the version code) and publish the image; agents do not create releases by hand.
+  - **Automatic releases (`auto-release.yml`)**: on every push to `preview` or `main` that changes `VERSION`, the workflow creates the tag and GitHub Release if they do not exist yet (`X.Y.Z-rc.N` on `preview` ➔ pre-release; `X.Y.Z` on `main` ➔ release; any other combination is skipped) and then calls `release.yml`, which pushes the multi-arch image to GHCR. Pre-releases get `X.Y.Z-rc.N`, `sha-*` and the moving `preview` tag and must **NEVER** move `latest`; final releases get `latest`, `X.Y`, `X.Y.Z` and `sha-*`. Pre-releases never require a PR to `main`.
+  - **Only the bump PR changes `VERSION`.** Any other PR that edits `VERSION` would publish a release on merge.
+  - If image publishing fails after the release was created, re-run it with **Actions ➔ Publish Release Artifacts ➔ Run workflow** and the existing tag (`workflow_dispatch`). A release created by hand in the GitHub UI still publishes through the `release` event.
   - The final release still follows the Streamlined Release Cutover Workflow (`preview` ➔ `main`, human merge, GitHub Release `vX.Y.Z` targeting `main`).
 
 - **Streamlined Post-Approval Feature Delivery Flow**:
@@ -124,8 +126,8 @@ feat/* | fix/* | docs/* (Isolated feature branches)
 | **Committing on a feature branch** | **YES** | Use Conventional Commits plus the Agent Identification trailers. |
 | **Pushing feature branch & Opening PR to `preview`** | **YES** | Allowed on isolated branches after passing verification; always target `preview`. |
 | **Merging PRs into `preview`** | **ON APPROVAL** | Only after the maintainer's explicit approval in the current conversation, with CI green. |
-| **Pre-Release Bump & Tag (`vX.Y.Z-rc.N` on `preview`)** | **ON BUMP REQUEST** | Default for any version bump requested on `preview`. Followed by the GitHub pre-release `vX.Y.Z-rc.N` targeting `preview`. |
-| **Final Release Bump PR, Release PR & Tag (`vX.Y.Z` on `main`)** | **ON MAIN RELEASE** | Only when the user explicitly initiates a production release to `main`: bump PR (`➔ preview`), Release PR (`➔ main`), wait for human merge into `main`, then create the final GitHub Release. |
+| **Pre-Release Bump (`vX.Y.Z-rc.N` on `preview`)** | **ON BUMP REQUEST** | Default for any version bump requested on `preview`. The bump PR's merge creates the pre-release automatically (`auto-release.yml`). |
+| **Final Release Bump PR, Release PR & Tag (`vX.Y.Z` on `main`)** | **ON MAIN RELEASE** | Only when the user explicitly initiates a production release to `main`: bump PR (`➔ preview`), Release PR (`➔ main`), wait for human merge into `main`; the final GitHub Release is created automatically. |
 | **Pushing or Merging into `main`** | **NEVER** | **Human-only.** Agents must not merge, push to, or open a merge path into `main` other than the Release PR. Agents often act with the maintainer's token, so this rule is enforced by instruction and must never be bypassed. |
 
 ---

@@ -67,7 +67,7 @@ Recomp Pro is built as a single-container Next.js 16 (Node.js 22) monolith with 
 
 ### Image Tags
 
-Images are published to `ghcr.io/cfassoni/recomppro-core/app` when a GitHub Release is published:
+Images are published to `ghcr.io/cfassoni/recomppro-core/app` automatically when a version bump is merged (`.github/workflows/auto-release.yml` creates the GitHub Release and publishes the image):
 
 | Tag | Moves? | Published by | Use for |
 | :--- | :---: | :--- | :--- |

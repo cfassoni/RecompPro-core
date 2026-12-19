@@ -1,0 +1,98 @@
+name: Auto Release
+
+# Creates the GitHub Release for a version bump as soon as the bump PR is merged,
+# then publishes the image by calling release.yml in the same run.
+#
+# - push to `preview` with VERSION `X.Y.Z-rc.N`  -> pre-release `vX.Y.Z-rc.N`
+# - push to `main`    with VERSION `X.Y.Z`       -> release `vX.Y.Z`
+#
+# Releases created with GITHUB_TOKEN do not trigger other workflows, so the
+# image is published through `workflow_call` instead of the `release` event.
+# The run is a no-op when the tag already exists, so re-runs are safe.
+
+on:
+  push:
+    branches:
+      - preview
+      - main
+    paths:
+      - VERSION
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      created: ${{ steps.create.outputs.created }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Decide what to release
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+            echo "::error::VERSION '$version' is not X.Y.Z or X.Y.Z-rc.N"
+            exit 1
+          fi
+          case "$BRANCH:$version" in
+            preview:*-rc.*) prerelease=true ;;
+            main:*-*)
+              echo "::notice::main has pre-release version $version; nothing to release."
+              echo "tag=" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            main:*) prerelease=false ;;
+            *)
+              echo "::notice::$BRANCH has final version $version; final releases are cut from main."
+              echo "tag=" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          tag="v$version"
+          if gh api "repos/${{ github.repository }}/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::notice::Tag $tag already exists; nothing to do."
+            echo "tag=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        id: create
+        if: steps.plan.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          PRERELEASE: ${{ steps.plan.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$TAG" \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "$TAG" \
+            --generate-notes \
+            "${flags[@]}"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish image
+    needs: create-release
+    if: needs.create-release.outputs.created == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.create-release.outputs.tag }}
