@@ -4,9 +4,9 @@ Thank you for contributing to **Recomp Pro (Core)**!
 
 ---
 
-## 1. Local Development Setup
+## 1. Development Setup
 
-1. **Install Node.js 22+**
+1. **Install Node.js 26**
 2. **Install dependencies**:
    ```bash
    npm install
@@ -31,6 +31,8 @@ preview (Staging / Integration base)
 feat/* | fix/* | docs/* | chore/* (Isolated branches)
 ```
 
+> Coding agents follow the additional rules in [AGENTS.md](AGENTS.md), including the agent identification trailers for commits, PRs, and issues.
+
 - **Feature & Fix Branches**: Always branch off the latest `preview` branch (`git checkout -b feat/<name> preview`).
 - **Pull Request Target**: All feature, fix, and documentation Pull Requests **must target `preview`** (`--base preview`). Direct pushes to `preview` or `main` are forbidden.
 - **Issue Linking**: Include closing keywords (`Closes #<issue>` or `Fixes #<issue>`) in Pull Request descriptions when resolving an issue.
@@ -51,7 +53,7 @@ All commits and Pull Request titles must follow the [Conventional Commits](https
 
 ## 4. Verification Checks
 
-Before opening a Pull Request, ensure the full verification suite passes locally:
+Before opening a Pull Request, ensure the verification suite passes:
 
 ```bash
 # 1. Linting
@@ -63,9 +65,11 @@ npm test
 # 3. Production Build (Next.js App Router)
 npm run build
 
-# 4. Container Build Verification
+# 4. Container Build Verification (when Docker is available)
 docker compose build
 ```
+
+If your environment has no Docker daemon (common for cloud agents), state that the container build was not run.
 
 ---
 
