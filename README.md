@@ -47,6 +47,8 @@ SECRET_KEY="replace_with_a_strong_random_secret" docker compose -f docker-compos
 
 The application will be available at `http://localhost` (port `80`).
 
+`SECRET_KEY` is required: the container exits at startup if it is missing, shorter than 16 characters, or set to the old built-in default. Generate one with `openssl rand -base64 48`. If you set `INTEGRATIONS_ENCRYPTION_KEY`, stored integration credentials are encrypted with it; otherwise they are encrypted with a key derived from `SECRET_KEY`, so changing `SECRET_KEY` requires reconnecting integrations.
+
 ### Build Locally with Docker Compose
 
 ```bash

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getServerSecret } from "./secrets";
 
 const HKDF_INFO = "recomp_integrations_aes_gcm";
 const HKDF_SALT = Buffer.from("recomp_integrations_salt_v1", "utf-8");
@@ -25,10 +26,7 @@ export function getIntegrationsEncryptionKey(): Buffer {
     return crypto.createHash("sha256").update(trimmed).digest();
   }
 
-  const baseSecret =
-    process.env.JWT_SECRET ||
-    process.env.SECRET_KEY ||
-    "recomp_pro_super_secret_key_12345_change_in_production";
+  const baseSecret = getServerSecret();
 
   const derivedKey = crypto.hkdfSync(
     "sha256",
