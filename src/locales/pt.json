@@ -680,14 +680,20 @@
         "lastSyncedNever": "Nunca sincronizado",
         "syncNow": "Sincronizar Agora",
         "syncing": "Sincronizando...",
-        "forceFullSync": "Forçar Sincronização Completa (~6 anos)",
+        "forceFullSync": "Forçar Sincronização Completa (Todo o Histórico)",
         "skipWeightOnlyLabel": "Ignorar Pesagens Somente-Peso",
         "skipWeightOnlyDesc": "Ignora automaticamente pesagens que não incluem dados completos de bioimpedância (gordura corporal %, massa muscular).",
         "disconnectBtn": "Desconectar Integração",
         "disconnectConfirmTitle": "Desconectar Fitdays Cloud?",
         "disconnectConfirmText": "Isso revogará e excluirá suas credenciais e tokens armazenados do Fitdays. Os registros já importados no Recomp Pro permanecerão seguros e intactos.",
         "disconnectSuccess": "Integração Fitdays desconectada com sucesso.",
-        "syncSuccess": "Sincronização concluída: {{inserted}} novas pesagens adicionadas, {{updated}} pesagens existentes atualizadas."
+        "syncSuccess": "Sincronização concluída: {{inserted}} novas pesagens adicionadas, {{updated}} pesagens existentes atualizadas.",
+        "singleSessionNoticeTitle": "Limite de Sessão Única no FitDays 2.0",
+        "singleSessionNoticeDesc": "O FitDays 2.0 permite apenas uma sessão ativa por conta. Conectar ou sincronizar após abrir o aplicativo no celular desconectará o app do telefone, e entrar novamente no celular exigirá nova autenticação na próxima sincronização.",
+        "reconnectRequiredTitle": "Reconexão Necessária (FitDays 2.0)",
+        "reconnectRequiredDesc": "Sua conexão usa a API legada do FitDays, descontinuada após a atualização do app. Reconecte sua conta para o FitDays 2.0; todos os registros já importados permanecem intactos.",
+        "reconnectBtn": "Reconectar FitDays 2.0",
+        "adminProfile": "Admin"
       },
       "hevy": {
         "title": "Integração de Treinos Hevy",
