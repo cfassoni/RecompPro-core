@@ -680,14 +680,20 @@
         "lastSyncedNever": "Never synchronized",
         "syncNow": "Sync Now",
         "syncing": "Synchronizing...",
-        "forceFullSync": "Force Full Sync (~6 years)",
+        "forceFullSync": "Force Full Sync (All History)",
         "skipWeightOnlyLabel": "Ignore Weight-Only Scans",
         "skipWeightOnlyDesc": "Automatically skip measurements that do not include full bioimpedance composition (body fat %, muscle mass).",
         "disconnectBtn": "Disconnect Integration",
         "disconnectConfirmTitle": "Disconnect Fitdays Cloud?",
         "disconnectConfirmText": "This will revoke and delete your stored Fitdays credentials and tokens. Existing imported records in Recomp Pro will remain safe and intact.",
         "disconnectSuccess": "Fitdays integration disconnected successfully.",
-        "syncSuccess": "Sync completed: {{inserted}} new scans added, {{updated}} existing scans updated."
+        "syncSuccess": "Sync completed: {{inserted}} new scans added, {{updated}} existing scans updated.",
+        "singleSessionNoticeTitle": "FitDays 2.0 Single-Session Limit",
+        "singleSessionNoticeDesc": "FitDays 2.0 allows only one active session per account. Connecting or syncing after reopening the mobile app will sign out the phone app, and logging back into the phone app will require re-authenticating on the next sync.",
+        "reconnectRequiredTitle": "Reconnection Required (FitDays 2.0)",
+        "reconnectRequiredDesc": "Your connection uses the legacy FitDays API, which was retired by the app update. Reconnect your account for FitDays 2.0; all previously imported records remain intact.",
+        "reconnectBtn": "Reconnect FitDays 2.0",
+        "adminProfile": "Admin"
       },
       "hevy": {
         "title": "Hevy Strength Integration",

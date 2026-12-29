@@ -82,111 +82,114 @@ export interface NormalizedFitdaysRecord {
   leftLegImpedanceLow: number | null;
 }
 
-/**
- * Extracts 10 segmental impedances for 8-electrode dual-frequency scales if available
- * in ext_data.originalImps or adc_list.
- */
-export function parseSegmentalImpedances(
-  originalImps?: string | null,
-  adcList?: string | null
-): {
-  rightArmImpedanceHigh: number | null;
-  rightArmImpedanceLow: number | null;
-  leftArmImpedanceHigh: number | null;
-  leftArmImpedanceLow: number | null;
-  trunkImpedanceHigh: number | null;
-  trunkImpedanceLow: number | null;
-  rightLegImpedanceHigh: number | null;
-  rightLegImpedanceLow: number | null;
-  leftLegImpedanceHigh: number | null;
-  leftLegImpedanceLow: number | null;
-} {
-  const raw = originalImps || adcList || "";
-  const parts = raw
-    .split(/[,;\s]+/)
-    .map((s) => parseFloat(s.trim()))
-    .filter((n) => !isNaN(n));
-
-  if (parts.length >= 10) {
-    return {
-      rightArmImpedanceHigh: parts[0] ?? null,
-      rightArmImpedanceLow: parts[1] ?? null,
-      leftArmImpedanceHigh: parts[2] ?? null,
-      leftArmImpedanceLow: parts[3] ?? null,
-      trunkImpedanceHigh: parts[4] ?? null,
-      trunkImpedanceLow: parts[5] ?? null,
-      rightLegImpedanceHigh: parts[6] ?? null,
-      rightLegImpedanceLow: parts[7] ?? null,
-      leftLegImpedanceHigh: parts[8] ?? null,
-      leftLegImpedanceLow: parts[9] ?? null,
-    };
+function readPositiveNumber(
+  obj: Record<string, unknown>,
+  keys: string[]
+): number | null {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+      return round2(val);
+    }
   }
-
-  return {
-    rightArmImpedanceHigh: null,
-    rightArmImpedanceLow: null,
-    leftArmImpedanceHigh: null,
-    leftArmImpedanceLow: null,
-    trunkImpedanceHigh: null,
-    trunkImpedanceLow: null,
-    rightLegImpedanceHigh: null,
-    rightLegImpedanceLow: null,
-    leftLegImpedanceHigh: null,
-    leftLegImpedanceLow: null,
-  };
+  return null;
 }
 
 /**
- * Converts a raw Fitdays WeightRecord (with ext_data) to a NormalizedFitdaysRecord.
+ * Defensively extracts heart rate and heart index from FitDays 2.0 `hrInfo`.
  */
-export function normalizeFitdaysRecord(rec: WeightRecord): NormalizedFitdaysRecord {
-  const date = new Date(rec.measured_time * 1000);
-  const weight = rec.weight_g ? round2(rec.weight_g / 1000) : round2(rec.weight_kg ?? 0);
-  const bfr = rec.bfr ?? 0;
-  const vwc = rec.vwc ?? 0;
-  const rosm = rec.rosm ?? 0;
-  const rom = rec.rom ?? 0;
-  const pp = rec.pp ?? 0;
+export function extractHeartRate(hrInfo?: null | Record<string, unknown>): {
+  heartRate: number | null;
+  heartIndex: number | null;
+} {
+  if (!hrInfo || typeof hrInfo !== "object") {
+    return { heartRate: null, heartIndex: null };
+  }
 
-  const fatMass = round2((weight * bfr) / 100);
-  const moistureContent = round2((weight * vwc) / 100);
-  const skeletalMuscleMass = round2((weight * rosm) / 100);
-  const muscleMass = round2((weight * rom) / 100);
-  const proteinMass = round2((weight * pp) / 100);
-  const fatFreeMass = round2(weight - fatMass);
+  const heartRate = readPositiveNumber(hrInfo, ["hr", "heartRate", "bpm"]);
+  const heartIndex = readPositiveNumber(hrInfo, ["heartIndex", "cardiacIndex"]);
+  return { heartRate, heartIndex };
+}
 
-  const ext = rec.ext_data;
-  const impedances = parseSegmentalImpedances(ext?.originalImps, rec.adc_list);
+/**
+ * Converts a FitDays 2.0 WeightRecord (with BodyComposition) to a NormalizedFitdaysRecord.
+ */
+export function normalizeFitdaysRecord(
+  rec: WeightRecord
+): NormalizedFitdaysRecord {
+  const date = new Date(rec.dataAt * 1000);
+  const weight = round2(rec.weight ?? 0);
+  const bc = rec.bodyCompositionInfo ?? undefined;
+
+  const bfr = bc?.bodyFat ?? 0;
+  const vwc = bc?.water ?? 0;
+  const rosm = bc?.skeletalMuscle ?? 0;
+  const rom = bc?.muscle ?? 0;
+  const pp = bc?.protein ?? 0;
+
+  const fatMass = round2(
+    typeof bc?.fatMass === "number" && Number.isFinite(bc.fatMass)
+      ? bc.fatMass
+      : (weight * bfr) / 100
+  );
+  const moistureContent = round2(
+    typeof bc?.waterMass === "number" && Number.isFinite(bc.waterMass)
+      ? bc.waterMass
+      : (weight * vwc) / 100
+  );
+  const skeletalMuscleMass = round2(
+    typeof bc?.skeletalMuscleMass === "number" &&
+      Number.isFinite(bc.skeletalMuscleMass)
+      ? bc.skeletalMuscleMass
+      : (weight * rosm) / 100
+  );
+  const muscleMass = round2(
+    typeof bc?.muscleMass === "number" && Number.isFinite(bc.muscleMass)
+      ? bc.muscleMass
+      : (weight * rom) / 100
+  );
+  const proteinMass = round2(
+    typeof bc?.proteinMass === "number" && Number.isFinite(bc.proteinMass)
+      ? bc.proteinMass
+      : (weight * pp) / 100
+  );
+  const fatFreeMass = round2(
+    typeof bc?.lbm === "number" && Number.isFinite(bc.lbm)
+      ? bc.lbm
+      : weight - fatMass
+  );
+
+  const { heartRate, heartIndex } = extractHeartRate(rec.hrInfo);
 
   return {
     date,
     weight,
-    bmi: round2(rec.bmi ?? 0),
+    bmi: round2(bc?.bmi ?? 0),
     bodyFatPct: round2(bfr),
-    subcutaneousFatPct: round2(rec.sfr ?? 0),
-    heartRate: rec.hr && rec.hr > 0 ? rec.hr : null,
-    heartIndex: null,
-    visceralFat: round2(rec.uvi ?? 0),
+    subcutaneousFatPct: round2(bc?.subcutaneousFat ?? 0),
+    heartRate,
+    heartIndex,
+    visceralFat: round2(bc?.visceralFat ?? 0),
     bodyWaterPct: round2(vwc),
     skeletalMuscleMassPct: round2(rosm),
     muscleMass,
-    boneMass: round2(rec.bm ?? 0),
+    boneMass: round2(bc?.boneMass ?? 0),
     proteinPct: round2(pp),
-    bmr: Math.round(rec.bmr ?? 0),
-    metabolicAge: Math.round(rec.bodyage ?? 0),
+    bmr: Math.round(bc?.bmr ?? 0),
+    metabolicAge: Math.round(bc?.physicalAge ?? 0),
     fatMass,
     moistureContent,
     skeletalMuscleMass,
     muscleRatePct: round2(rom),
     proteinMass,
-    obesityScore: ext?.obesityDegree ?? 0,
+    obesityScore: Math.round(bc?.obesityDegree ?? 0),
     fatFreeMass,
-    smi: round2(ext?.smi ?? 0),
-    bodyScore: round2(ext?.bodyScore ?? 0),
-    targetWeight: round2(ext?.targetWeight ?? 0),
-    weightControl: round2(ext?.weightControl ?? 0),
-    fatControl: round2(ext?.bfmControl ?? 0),
-    muscleControl: round2(ext?.ffmControl ?? 0),
+    smi: round2(bc?.smi ?? 0),
+    bodyScore: round2(bc?.bodyScore ?? 0),
+    targetWeight: 0,
+    weightControl: 0,
+    fatControl: 0,
+    muscleControl: 0,
 
     rightArmFatMass: null,
     rightArmFatPct: null,
@@ -194,7 +197,8 @@ export function normalizeFitdaysRecord(rec: WeightRecord): NormalizedFitdaysReco
     rightArmMuscleMass: null,
     rightArmMusclePct: null,
     rightArmMuscleLevel: null,
-    ...impedances,
+    rightArmImpedanceHigh: null,
+    rightArmImpedanceLow: null,
 
     leftArmFatMass: null,
     leftArmFatPct: null,
@@ -202,6 +206,8 @@ export function normalizeFitdaysRecord(rec: WeightRecord): NormalizedFitdaysReco
     leftArmMuscleMass: null,
     leftArmMusclePct: null,
     leftArmMuscleLevel: null,
+    leftArmImpedanceHigh: null,
+    leftArmImpedanceLow: null,
 
     trunkFatMass: null,
     trunkFatPct: null,
@@ -209,6 +215,8 @@ export function normalizeFitdaysRecord(rec: WeightRecord): NormalizedFitdaysReco
     trunkMuscleMass: null,
     trunkMusclePct: null,
     trunkMuscleLevel: null,
+    trunkImpedanceHigh: null,
+    trunkImpedanceLow: null,
 
     rightLegFatMass: null,
     rightLegFatPct: null,
@@ -216,6 +224,8 @@ export function normalizeFitdaysRecord(rec: WeightRecord): NormalizedFitdaysReco
     rightLegMuscleMass: null,
     rightLegMusclePct: null,
     rightLegMuscleLevel: null,
+    rightLegImpedanceHigh: null,
+    rightLegImpedanceLow: null,
 
     leftLegFatMass: null,
     leftLegFatPct: null,
@@ -223,16 +233,18 @@ export function normalizeFitdaysRecord(rec: WeightRecord): NormalizedFitdaysReco
     leftLegMuscleMass: null,
     leftLegMusclePct: null,
     leftLegMuscleLevel: null,
+    leftLegImpedanceHigh: null,
+    leftLegImpedanceLow: null,
   };
 }
 
 export interface SyncFilterOptions {
-  selectedSuid: number;
+  selectedAccountUserId: string;
   skipWeightOnly?: boolean;
 }
 
 /**
- * Filters a raw weight_list based on selected member suid and weight-only preference.
+ * Filters FitDays 2.0 weight records by selected member `accountUserId` and weight-only preference.
  */
 export function filterFitdaysRecords(
   weightList: WeightRecord[],
@@ -241,12 +253,12 @@ export function filterFitdaysRecords(
   const skipWeightOnly = opts.skipWeightOnly ?? true;
 
   return weightList.filter((w) => {
-    if (w.is_deleted === 1) return false;
-    if (w.suid !== opts.selectedSuid) return false;
+    if (w.accountUserId !== opts.selectedAccountUserId) return false;
 
     if (skipWeightOnly) {
-      if (w.ext_data?.onlyMeasureWeight === "1") return false;
-      if (!w.bfr || w.bfr <= 0) return false;
+      if (!w.bodyCompositionInfo || !(w.bodyCompositionInfo.bodyFat > 0)) {
+        return false;
+      }
     }
 
     return true;

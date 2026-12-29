@@ -27,12 +27,10 @@ export interface User {
 }
 
 export interface IntegrationProfile {
-  suid: number;
+  accountUserId: string;
   nickname: string;
-  height: number;
-  birthday: string;
-  target_weight: number;
-  sex: number;
+  isAdmin?: boolean;
+  shortId?: number;
 }
 
 export interface IntegrationDevice {
@@ -42,11 +40,15 @@ export interface IntegrationDevice {
 }
 
 export interface UserIntegrationConfig {
+  apiVersion?: number;
+  region?: string;
   baseUrl?: string;
   country?: string;
+  selectedAccountUserId?: string;
   selectedSuid?: number;
   selectedProfileName?: string;
   skipWeightOnly?: boolean;
+  needsReconnect?: boolean;
   profiles?: IntegrationProfile[];
   devices?: IntegrationDevice[];
 }
@@ -65,7 +67,7 @@ export interface UserIntegration {
 
 export interface ConnectFitdaysResponse {
   success: boolean;
-  activeSuid?: number;
+  activeAccountUserId?: string;
   profiles: IntegrationProfile[];
   devices: IntegrationDevice[];
 }
@@ -953,14 +955,14 @@ export const api = {
   },
 
   async selectFitdaysProfile(
-    suid: number,
+    accountUserId: string,
     syncNow = true
-  ): Promise<{ success: boolean; selectedSuid: number; selectedProfileName?: string; result: FitdaysSyncResult }> {
-    return apiFetch<{ success: boolean; selectedSuid: number; selectedProfileName?: string; result: FitdaysSyncResult }>(
+  ): Promise<{ success: boolean; selectedAccountUserId: string; selectedProfileName?: string; result: FitdaysSyncResult }> {
+    return apiFetch<{ success: boolean; selectedAccountUserId: string; selectedProfileName?: string; result: FitdaysSyncResult }>(
       "/api/integrations/fitdays/select-profile",
       {
         method: "POST",
-        json: { suid, syncNow },
+        json: { accountUserId, syncNow },
       }
     );
   },

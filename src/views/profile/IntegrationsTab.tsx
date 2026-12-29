@@ -50,8 +50,9 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
   // FITDAYS: Profile binding state
   const [showProfileSelector, setShowProfileSelector] = useState(false);
   const [discoveredProfiles, setDiscoveredProfiles] = useState<IntegrationProfile[]>([]);
-  const [selectedSuid, setSelectedSuid] = useState<number | null>(null);
+  const [selectedAccountUserId, setSelectedAccountUserId] = useState<string | null>(null);
   const [isBinding, setIsBinding] = useState(false);
+  const [isReconnectingFitdays, setIsReconnectingFitdays] = useState(false);
 
   // FITDAYS: Syncing & Disconnect state
   const [isSyncing, setIsSyncing] = useState(false);
@@ -131,11 +132,13 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
 
       if (res.profiles && res.profiles.length > 0) {
         setDiscoveredProfiles(res.profiles);
-        setSelectedSuid(res.activeSuid ?? res.profiles[0].suid);
+        setSelectedAccountUserId(res.activeAccountUserId ?? res.profiles[0].accountUserId);
         setShowProfileSelector(true);
         setFitdaysPassword("");
+        setIsReconnectingFitdays(false);
       } else {
         setFitdaysPassword("");
+        setIsReconnectingFitdays(false);
         await fetchIntegrations();
         setFeedbackSuccess(t("profile.integrations.fitdays.syncSuccess", { inserted: 0, updated: 0 }));
         if (onDataChanged) onDataChanged();
@@ -149,12 +152,12 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
   };
 
   const handleConfirmProfileBinding = async () => {
-    if (selectedSuid === null) return;
+    if (!selectedAccountUserId) return;
     setIsBinding(true);
     setFeedbackError(null);
 
     try {
-      const res = await api.selectFitdaysProfile(selectedSuid, true);
+      const res = await api.selectFitdaysProfile(selectedAccountUserId, true);
       setShowProfileSelector(false);
       setFeedbackSuccess(
         t("profile.integrations.fitdays.syncSuccess", {
@@ -436,9 +439,39 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
         /* =================================================================== */
         /* FITDAYS PROVIDER TAB                                                */
         /* =================================================================== */
-        isFitdaysConnected && fitdaysIntegration ? (
+        isFitdaysConnected && fitdaysIntegration && !isReconnectingFitdays ? (
           /* CONNECTED FITDAYS STATE */
           <div className="space-y-6">
+            {fitdaysIntegration.config?.needsReconnect && (
+              <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h5 className="text-sm font-semibold text-foreground">
+                      {t("profile.integrations.fitdays.reconnectRequiredTitle")}
+                    </h5>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {t("profile.integrations.fitdays.reconnectRequiredDesc")}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!fitdaysEmail && fitdaysIntegration.accountIdentifier) {
+                      setFitdaysEmail(fitdaysIntegration.accountIdentifier);
+                    }
+                    setIsReconnectingFitdays(true);
+                    setFeedbackError(null);
+                    setFeedbackSuccess(null);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                >
+                  {t("profile.integrations.fitdays.reconnectBtn")}
+                </button>
+              </div>
+            )}
+
             <div className="p-5 rounded-xl border border-border bg-muted/20 space-y-5">
               {/* Top row: Brand + Status badge */}
               <div className="flex items-start justify-between gap-4">
@@ -481,6 +514,7 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                     <UserIcon className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="text-sm font-semibold text-foreground truncate">
                       {fitdaysIntegration.config?.selectedProfileName ||
+                        fitdaysIntegration.config?.selectedAccountUserId ||
                         `Profile #${fitdaysIntegration.config?.selectedSuid}`}
                     </span>
                   </div>
@@ -526,7 +560,7 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                 <button
                   type="button"
                   onClick={() => handleSyncFitdays(false)}
-                  disabled={isSyncing || isFullSyncing}
+                  disabled={isSyncing || isFullSyncing || Boolean(fitdaysIntegration.config?.needsReconnect)}
                   className="px-4 py-2 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 shadow-xs disabled:opacity-50"
                 >
                   {isSyncing ? (
@@ -545,7 +579,7 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                 <button
                   type="button"
                   onClick={() => handleSyncFitdays(true)}
-                  disabled={isSyncing || isFullSyncing}
+                  disabled={isSyncing || isFullSyncing || Boolean(fitdaysIntegration.config?.needsReconnect)}
                   className="px-3 py-2 rounded-lg border border-input bg-background hover:bg-muted text-foreground text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {isFullSyncing ? (
@@ -560,6 +594,17 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                     </>
                   )}
                 </button>
+              </div>
+            </div>
+
+            {/* Single-session notice */}
+            <div className="p-3.5 rounded-xl border border-border bg-muted/20 flex items-start gap-2.5 text-xs text-muted-foreground">
+              <AlertCircle className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+              <div className="space-y-0.5 leading-relaxed">
+                <span className="font-semibold text-foreground block">
+                  {t("profile.integrations.fitdays.singleSessionNoticeTitle")}
+                </span>
+                <span>{t("profile.integrations.fitdays.singleSessionNoticeDesc")}</span>
               </div>
             </div>
 
@@ -622,6 +667,16 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                 </div>
               </div>
 
+              <div className="p-3.5 rounded-xl border border-border bg-muted/20 flex items-start gap-2.5 text-xs text-muted-foreground">
+                <AlertCircle className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                <div className="space-y-0.5 leading-relaxed">
+                  <span className="font-semibold text-foreground block">
+                    {t("profile.integrations.fitdays.singleSessionNoticeTitle")}
+                  </span>
+                  <span>{t("profile.integrations.fitdays.singleSessionNoticeDesc")}</span>
+                </div>
+              </div>
+
               <form onSubmit={handleConnectFitdays} className="space-y-4 pt-2">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -630,7 +685,7 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                     </label>
                     <input
                       id="fitdays-email"
-                      type="email"
+                      type="text"
                       required
                       value={fitdaysEmail}
                       onChange={(e) => setFitdaysEmail(e.target.value)}
@@ -680,7 +735,16 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                   </select>
                 </div>
 
-                <div className="flex justify-end pt-2">
+                <div className="flex justify-end gap-3 pt-2">
+                  {isReconnectingFitdays && (
+                    <button
+                      type="button"
+                      onClick={() => setIsReconnectingFitdays(false)}
+                      className="px-4 py-2.5 rounded-lg border border-input bg-background hover:bg-muted text-foreground font-semibold text-xs transition-colors cursor-pointer"
+                    >
+                      {t("common.cancel")}
+                    </button>
+                  )}
                   <button
                     type="submit"
                     disabled={isConnecting || !fitdaysEmail || !fitdaysPassword}
@@ -1019,11 +1083,11 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
 
             <div className="space-y-2 mb-6 max-h-60 overflow-y-auto">
               {discoveredProfiles.map((p) => {
-                const isSelected = selectedSuid === p.suid;
+                const isSelected = selectedAccountUserId === p.accountUserId;
                 return (
                   <div
-                    key={p.suid}
-                    onClick={() => setSelectedSuid(p.suid)}
+                    key={p.accountUserId}
+                    onClick={() => setSelectedAccountUserId(p.accountUserId)}
                     className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
                       isSelected
                         ? "border-primary bg-primary/5 ring-1 ring-primary"
@@ -1035,18 +1099,21 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
                         {p.nickname.substring(0, 2).toUpperCase()}
                       </div>
                       <div>
-                        <span className="font-semibold text-sm text-foreground block">
-                          {p.nickname}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {p.birthday ? formatDate(p.birthday.split(" ")[0]) : "—"}
-                          {p.height ? ` • ${p.height} cm` : ""}
-                          {p.sex === 0
-                            ? ` • ${t("common.male")}`
-                            : p.sex === 1
-                            ? ` • ${t("common.female")}`
-                            : ""}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-sm text-foreground">
+                            {p.nickname}
+                          </span>
+                          {p.isAdmin && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-primary/10 text-primary">
+                              {t("profile.integrations.fitdays.adminProfile")}
+                            </span>
+                          )}
+                        </div>
+                        {p.shortId !== undefined && (
+                          <span className="text-xs text-muted-foreground">
+                            ID #{p.shortId}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1075,7 +1142,7 @@ export default function IntegrationsTab({ onDataChanged }: IntegrationsTabProps)
               <button
                 type="button"
                 onClick={handleConfirmProfileBinding}
-                disabled={isBinding || selectedSuid === null}
+                disabled={isBinding || !selectedAccountUserId}
                 className="flex-1 py-2.5 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 shadow-xs"
               >
                 {isBinding ? (

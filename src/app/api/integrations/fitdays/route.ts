@@ -69,8 +69,10 @@ export const PATCH = withAuth(async (req, { user }) => {
     return NextResponse.json({
       success: true,
       config: {
+        apiVersion: config.apiVersion,
+        region: config.region,
         baseUrl: config.baseUrl,
-        selectedSuid: config.selectedSuid,
+        selectedAccountUserId: config.selectedAccountUserId,
         selectedProfileName: config.selectedProfileName,
         skipWeightOnly: config.skipWeightOnly,
       },

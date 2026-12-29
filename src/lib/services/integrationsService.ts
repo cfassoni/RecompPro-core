@@ -2,7 +2,17 @@ import { db } from "@/db/client";
 import { userIntegrations } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 import { decryptJson, encryptJson } from "@/lib/crypto";
-import { RecompFitdaysClient } from "@/lib/fitdays/client";
+import {
+  FitDaysApiError,
+  REFRESH_TOKEN_INVALID_CODE,
+  RecompFitdaysClient,
+  isFitdaysCredentialsV2,
+} from "@/lib/fitdays/client";
+import type {
+  FitdaysStoredCredentialsV2,
+  Region,
+  Session,
+} from "@/lib/fitdays/client";
 import {
   filterFitdaysRecords,
   normalizeFitdaysRecord,
@@ -18,16 +28,60 @@ const SECRET_CONFIG_KEYS = new Set([
   "webhookSecret",
   "apiKey",
   "token",
+  "accessToken",
   "refreshToken",
   "passwordHash",
+  "passwordHashV1",
+  "session",
+  "clientId",
 ]);
 
-function redactIntegrationConfig(config: Record<string, unknown>): Record<string, unknown> {
+export interface FitdaysConfig {
+  apiVersion?: number;
+  region?: Region;
+  baseUrl?: string;
+  country?: string;
+  selectedAccountUserId?: string;
+  selectedSuid?: number;
+  selectedProfileName?: string;
+  skipWeightOnly?: boolean;
+  profiles?: Array<{
+    accountUserId?: string;
+    suid?: number;
+    nickname: string;
+    isAdmin?: boolean;
+    shortId?: number;
+  }>;
+  devices?: Array<{
+    name: string;
+    model: string;
+    mac: string;
+  }>;
+  [key: string]: unknown;
+}
+
+const VALID_REGIONS = new Set<Region>(["us", "eu", "cn"]);
+
+export function normalizeFitdaysRegion(region?: unknown): Region {
+  if (typeof region === "string" && VALID_REGIONS.has(region as Region)) {
+    return region as Region;
+  }
+  return "us";
+}
+
+function redactIntegrationConfig(
+  config: Record<string, unknown>,
+  needsReconnect: boolean
+): Record<string, unknown> {
   const safe: Record<string, unknown> = {
+    apiVersion: config.apiVersion,
+    region: config.region,
     baseUrl: config.baseUrl,
+    selectedAccountUserId: config.selectedAccountUserId,
     selectedSuid: config.selectedSuid,
     selectedProfileName: config.selectedProfileName,
     skipWeightOnly: config.skipWeightOnly ?? true,
+    needsReconnect,
     profiles: config.profiles ?? [],
     devices: config.devices ?? [],
     hasWebhookConfigured: Boolean(config.webhookToken),
@@ -63,13 +117,20 @@ export async function listIntegrations(
       }
     }
 
+    const needsReconnect =
+      item.provider === "fitdays" && config.apiVersion !== 2;
+
     const formattedConfig = options.redactSecrets
-      ? redactIntegrationConfig(config)
+      ? redactIntegrationConfig(config, needsReconnect)
       : {
+          apiVersion: config.apiVersion,
+          region: config.region,
           baseUrl: config.baseUrl,
+          selectedAccountUserId: config.selectedAccountUserId,
           selectedSuid: config.selectedSuid,
           selectedProfileName: config.selectedProfileName,
           skipWeightOnly: config.skipWeightOnly ?? true,
+          needsReconnect,
           profiles: config.profiles ?? [],
           devices: config.devices ?? [],
           webhookToken: config.webhookToken,
@@ -93,8 +154,151 @@ export async function listIntegrations(
   });
 }
 
+const RECONNECT_REQUIRED_MSG =
+  "Fitdays 2.0 requires reconnecting your account in Profile > Integrations.";
+
 /**
- * Triggers an incremental or full Fitdays Cloud sync for the configured member profile.
+ * Runs a FitDays 2.0 operation using the stored session, persisting rotated tokens
+ * on `onSessionChange` and automatically re-authenticating once on `REFRESH_TOKEN_INVALID_CODE` (10605).
+ */
+export async function executeWithFitdaysSession<T>(
+  integration: typeof userIntegrations.$inferSelect,
+  config: FitdaysConfig,
+  fn: (client: RecompFitdaysClient) => Promise<T>
+): Promise<T> {
+  if (config.apiVersion !== 2) {
+    await db
+      .update(userIntegrations)
+      .set({
+        lastSyncError: RECONNECT_REQUIRED_MSG,
+        updatedAt: new Date(),
+      })
+      .where(eq(userIntegrations.id, integration.id));
+
+    throw new ServiceError(
+      RECONNECT_REQUIRED_MSG,
+      409,
+      "FITDAYS_RECONNECT_REQUIRED"
+    );
+  }
+
+  let rawCredentials: unknown;
+  try {
+    rawCredentials = decryptJson<unknown>(integration.encryptedCredentials);
+  } catch {
+    throw new ServiceError(
+      RECONNECT_REQUIRED_MSG,
+      409,
+      "FITDAYS_RECONNECT_REQUIRED"
+    );
+  }
+
+  if (!isFitdaysCredentialsV2(rawCredentials)) {
+    await db
+      .update(userIntegrations)
+      .set({
+        lastSyncError: RECONNECT_REQUIRED_MSG,
+        updatedAt: new Date(),
+      })
+      .where(eq(userIntegrations.id, integration.id));
+
+    throw new ServiceError(
+      RECONNECT_REQUIRED_MSG,
+      409,
+      "FITDAYS_RECONNECT_REQUIRED"
+    );
+  }
+
+  const credentials: FitdaysStoredCredentialsV2 = rawCredentials;
+  let latestSession: Session = credentials.session;
+  let sessionChanged = false;
+
+  const client = new RecompFitdaysClient({
+    region: normalizeFitdaysRegion(config.region),
+    baseUrl: config.baseUrl,
+    country: config.country,
+    clientId: credentials.clientId,
+    onSessionChange: (newSession) => {
+      latestSession = newSession;
+      sessionChanged = true;
+    },
+  });
+
+  client.session = credentials.session;
+
+  const persistSessionIfChanged = async () => {
+    if (!sessionChanged) return;
+    const updatedCredentials: FitdaysStoredCredentialsV2 = {
+      ...credentials,
+      session: latestSession,
+    };
+    await db
+      .update(userIntegrations)
+      .set({
+        encryptedCredentials: encryptJson(updatedCredentials),
+        updatedAt: new Date(),
+      })
+      .where(eq(userIntegrations.id, integration.id));
+  };
+
+  try {
+    const result = await fn(client);
+    await persistSessionIfChanged();
+    return result;
+  } catch (err: unknown) {
+    if (
+      err instanceof FitDaysApiError &&
+      err.code === REFRESH_TOKEN_INVALID_CODE
+    ) {
+      try {
+        await client.loginWithPasswordHashes(
+          credentials.email,
+          credentials.passwordHash,
+          credentials.passwordHashV1
+        );
+        const retryResult = await fn(client);
+        await persistSessionIfChanged();
+        return retryResult;
+      } catch (retryErr: unknown) {
+        await persistSessionIfChanged();
+        const errorMsg =
+          retryErr instanceof Error ? retryErr.message : String(retryErr);
+        await db
+          .update(userIntegrations)
+          .set({
+            lastSyncError: errorMsg,
+            updatedAt: new Date(),
+          })
+          .where(eq(userIntegrations.id, integration.id));
+
+        throw new ServiceError(
+          `Sync failed: ${errorMsg}`,
+          502,
+          "FITDAYS_SYNC_FAILED"
+        );
+      }
+    }
+
+    await persistSessionIfChanged();
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    await db
+      .update(userIntegrations)
+      .set({
+        lastSyncError: errorMsg,
+        updatedAt: new Date(),
+      })
+      .where(eq(userIntegrations.id, integration.id));
+
+    throw new ServiceError(
+      `Sync failed: ${errorMsg}`,
+      502,
+      "FITDAYS_SYNC_FAILED"
+    );
+  }
+}
+
+/**
+ * Triggers an incremental or full Fitdays 2.0 Cloud sync for the configured member profile.
  */
 export async function triggerFitdaysSync(
   userId: number,
@@ -110,7 +314,11 @@ export async function triggerFitdaysSync(
   });
 
   if (!integration) {
-    throw new ServiceError("Fitdays integration not found", 404, "INTEGRATION_NOT_FOUND");
+    throw new ServiceError(
+      "Fitdays integration not found",
+      404,
+      "INTEGRATION_NOT_FOUND"
+    );
   }
 
   if (integration.status !== "connected") {
@@ -121,27 +329,33 @@ export async function triggerFitdaysSync(
     );
   }
 
-  interface FitdaysConfig {
-    profiles?: Array<{ suid: number; nickname: string }>;
-    selectedSuid?: number;
-    selectedProfileName?: string;
-    skipWeightOnly?: boolean;
-    baseUrl?: string;
-    country?: string;
-    [key: string]: unknown;
-  }
-
   let config: FitdaysConfig = {};
   if (integration.configJson) {
     try {
-      config = JSON.parse(integration.configJson);
+      config = JSON.parse(integration.configJson) as FitdaysConfig;
     } catch {
       config = {};
     }
   }
 
-  const selectedSuid = config.selectedSuid;
-  if (selectedSuid === undefined || selectedSuid === null) {
+  if (config.apiVersion !== 2) {
+    await db
+      .update(userIntegrations)
+      .set({
+        lastSyncError: RECONNECT_REQUIRED_MSG,
+        updatedAt: new Date(),
+      })
+      .where(eq(userIntegrations.id, integration.id));
+
+    throw new ServiceError(
+      RECONNECT_REQUIRED_MSG,
+      409,
+      "FITDAYS_RECONNECT_REQUIRED"
+    );
+  }
+
+  const selectedAccountUserId = config.selectedAccountUserId;
+  if (!selectedAccountUserId) {
     throw new ServiceError(
       "No member profile selected for this integration",
       400,
@@ -149,77 +363,24 @@ export async function triggerFitdaysSync(
     );
   }
 
-  const credentials = decryptJson<{
-    email: string;
-    passwordHash: string;
-    token: string;
-    uid: number;
-    refreshToken?: string;
-  }>(integration.encryptedCredentials);
-
-  const client = new RecompFitdaysClient({
-    baseUrl: config.baseUrl,
-    country: config.country,
-    onBaseUrlChanged: (newUrl) => {
-      config.baseUrl = newUrl;
-    },
-  });
-
-  client.session = {
-    token: credentials.token,
-    uid: credentials.uid,
-    refreshToken: credentials.refreshToken || "",
-  };
-
-  const performSync = async () => {
-    if (forceFull || !integration.lastSyncedAt) {
-      return client.syncAll();
-    }
-    const syncTimeSeconds = Math.floor(integration.lastSyncedAt.getTime() / 1000);
-    return client.syncIncrements(syncTimeSeconds);
-  };
-
-  let syncData;
-  try {
-    const res = await performSync();
-    syncData = res.data;
-  } catch {
-    try {
-      const newSession = await client.loginWithPasswordHash(
-        credentials.email,
-        credentials.passwordHash
+  const records = await executeWithFitdaysSession(
+    integration,
+    config,
+    async (client) => {
+      if (forceFull || !integration.lastSyncedAt) {
+        return client.listAllWeightRecords({ includeBodyComposition: true });
+      }
+      const syncTimeSeconds = Math.floor(
+        integration.lastSyncedAt.getTime() / 1000
       );
-      credentials.token = newSession.token;
-      credentials.uid = newSession.uid;
-      credentials.refreshToken = newSession.refreshToken;
-
-      const res = await performSync();
-      syncData = res.data;
-
-      await db
-        .update(userIntegrations)
-        .set({
-          encryptedCredentials: encryptJson(credentials),
-          updatedAt: new Date(),
-        })
-        .where(eq(userIntegrations.id, integration.id));
-    } catch (retryErr) {
-      const errorMsg =
-        retryErr instanceof Error ? retryErr.message : String(retryErr);
-      await db
-        .update(userIntegrations)
-        .set({
-          lastSyncError: errorMsg,
-          updatedAt: new Date(),
-        })
-        .where(eq(userIntegrations.id, integration.id));
-
-      throw new ServiceError(`Sync failed: ${errorMsg}`, 502, "FITDAYS_SYNC_FAILED");
+      return client.listWeightRecordsSince(syncTimeSeconds, {
+        includeBodyComposition: true,
+      });
     }
-  }
+  );
 
-  const filtered = filterFitdaysRecords(syncData.weight_list || [], {
-    selectedSuid,
+  const filtered = filterFitdaysRecords(records, {
+    selectedAccountUserId,
     skipWeightOnly: config.skipWeightOnly ?? true,
   });
 
@@ -262,11 +423,19 @@ export async function triggerHevySync(
   });
 
   if (!integration) {
-    throw new ServiceError("Hevy integration not configured", 404, "INTEGRATION_NOT_FOUND");
+    throw new ServiceError(
+      "Hevy integration not configured",
+      404,
+      "INTEGRATION_NOT_FOUND"
+    );
   }
 
   if (integration.status !== "connected") {
-    throw new ServiceError("Hevy integration is not connected", 400, "INTEGRATION_DISCONNECTED");
+    throw new ServiceError(
+      "Hevy integration is not connected",
+      400,
+      "INTEGRATION_DISCONNECTED"
+    );
   }
 
   const credentials = decryptJson<{ apiKey: string }>(
@@ -276,7 +445,10 @@ export async function triggerHevySync(
   const client = new HevyClient({ apiKey: credentials.apiKey });
 
   try {
-    const syncResult = await syncHevyWorkouts(client, userId, { forceFull, pageSize });
+    const syncResult = await syncHevyWorkouts(client, userId, {
+      forceFull,
+      pageSize,
+    });
 
     await db
       .update(userIntegrations)
@@ -295,7 +467,8 @@ export async function triggerHevySync(
       ...syncResult,
     };
   } catch (syncErr: unknown) {
-    const errorMsg = syncErr instanceof Error ? syncErr.message : String(syncErr);
+    const errorMsg =
+      syncErr instanceof Error ? syncErr.message : String(syncErr);
     await db
       .update(userIntegrations)
       .set({
@@ -304,6 +477,10 @@ export async function triggerHevySync(
       })
       .where(eq(userIntegrations.id, integration.id));
 
-    throw new ServiceError(`Hevy sync failed: ${errorMsg}`, 502, "HEVY_SYNC_FAILED");
+    throw new ServiceError(
+      `Hevy sync failed: ${errorMsg}`,
+      502,
+      "HEVY_SYNC_FAILED"
+    );
   }
 }

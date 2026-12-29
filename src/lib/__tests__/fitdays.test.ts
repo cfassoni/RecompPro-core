@@ -2,210 +2,187 @@ import { describe, it, expect, vi } from "vitest";
 import {
   normalizeFitdaysRecord,
   filterFitdaysRecords,
-  parseSegmentalImpedances,
+  extractHeartRate,
   upsertFitdaysRecords,
 } from "../fitdays/sync";
-import { RecompFitdaysClient } from "../fitdays/client";
+import {
+  RecompFitdaysClient,
+  hashFitdaysPassword,
+  hashFitdaysLegacyPassword,
+  isFitdaysCredentialsV2,
+} from "../fitdays/client";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "@/db/schema";
 import { sql } from "drizzle-orm";
 import type { WeightRecord } from "fitdays-api";
 
-describe("Fitdays Module", () => {
-  describe("Segmental Impedance Parsing", () => {
-    it("should parse 10 dual-frequency impedances from comma-separated string", () => {
-      const originalImps = "550,530,320,310,25,24,280,270,290,285";
-      const parsed = parseSegmentalImpedances(originalImps);
+function makeWeightRecord(overrides: Partial<WeightRecord> = {}): WeightRecord {
+  return {
+    accountId: "acc-1",
+    accountUserId: "user-1",
+    appDataId: "app-1",
+    claimType: 0,
+    createdAt: 1718000000,
+    dataAt: 1718000000,
+    dataSourceType: 1,
+    displayUnit: 1,
+    iotDeviceId: "dev-1",
+    recordId: "rec-1",
+    weight: 80.5,
+    weightLb: 177.47,
+    bodyCompositionInfo: {
+      bmi: 24.5,
+      bmr: 1750,
+      bodyFat: 20.0,
+      bodyScore: 88,
+      bodyType: 1,
+      boneMass: 3.2,
+      fatMass: 16.1,
+      lbm: 64.4,
+      muscle: 75.0,
+      muscleMass: 60.38,
+      obesityDegree: 1.4,
+      physicalAge: 28,
+      protein: 18.0,
+      proteinMass: 14.49,
+      skeletalMuscle: 40.0,
+      skeletalMuscleMass: 32.2,
+      smi: 7.8,
+      subcutaneousFat: 15.0,
+      subcutaneousFatMass: 12.08,
+      visceralFat: 8,
+      water: 55.0,
+      waterMass: 44.28,
+      whr: 0.85,
+    },
+    hrInfo: { hr: 65, heartIndex: 3.1 },
+    ...overrides,
+  };
+}
 
-      expect(parsed.rightArmImpedanceHigh).toBe(550);
-      expect(parsed.rightArmImpedanceLow).toBe(530);
-      expect(parsed.leftArmImpedanceHigh).toBe(320);
-      expect(parsed.leftArmImpedanceLow).toBe(310);
-      expect(parsed.trunkImpedanceHigh).toBe(25);
-      expect(parsed.trunkImpedanceLow).toBe(24);
-      expect(parsed.rightLegImpedanceHigh).toBe(280);
-      expect(parsed.rightLegImpedanceLow).toBe(270);
-      expect(parsed.leftLegImpedanceHigh).toBe(290);
-      expect(parsed.leftLegImpedanceLow).toBe(285);
+describe("Fitdays 2.0 Module", () => {
+  describe("Heart Rate Extraction", () => {
+    it("should extract positive heart rate and heart index from hrInfo", () => {
+      expect(extractHeartRate({ hr: 65, heartIndex: 3.125 })).toEqual({
+        heartRate: 65,
+        heartIndex: 3.13,
+      });
+      expect(extractHeartRate({ heartRate: 72 })).toEqual({
+        heartRate: 72,
+        heartIndex: null,
+      });
     });
 
-    it("should return nulls when fewer than 10 impedances are provided", () => {
-      const parsed = parseSegmentalImpedances("500,450");
-      expect(parsed.rightArmImpedanceHigh).toBeNull();
-      expect(parsed.trunkImpedanceHigh).toBeNull();
+    it("should return nulls when hrInfo is missing or non-positive", () => {
+      expect(extractHeartRate(null)).toEqual({
+        heartRate: null,
+        heartIndex: null,
+      });
+      expect(extractHeartRate({ hr: 0 })).toEqual({
+        heartRate: null,
+        heartIndex: null,
+      });
     });
   });
 
   describe("Record Normalization", () => {
-    it("should convert grams to kilograms and calculate derived mass fields accurately", () => {
-      const mockRecord: WeightRecord = {
-        id: 101,
-        uid: 1,
-        suid: 1,
-        measured_time: 1718000000,
-        weight_g: 80500, // 80.5 kg
-        weight_kg: 80.5,
-        weight_lb: 177.4,
-        bmi: 24.5,
-        bfr: 20.0, // 20% body fat
-        vwc: 55.0, // 55% body water
-        rosm: 40.0, // 40% skeletal muscle
-        rom: 75.0, // 75% muscle
-        pp: 18.0, // 18% protein
-        bm: 3.2,
-        sfr: 15.0,
-        uvi: 8,
-        bmr: 1750,
-        bodyage: 28,
-        hr: 65,
-        adc: 500,
-        adc_list: "",
-        app_ver: "1.0",
-        balance_data_id: "",
-        bfa_type: 1,
-        created_at: "2026-06-10 12:00:00",
-        data_calc_type: 0,
-        data_id: "test",
-        device_id: "dev-1",
-        electrode: 4,
-        gravity_data_id: "",
-        imp_data_id: "",
-        is_deleted: 0,
-        kg_scale_division: 1,
-        lb_scale_division: 1,
-        source: 0,
-        updated_at: "2026-06-10 12:00:00",
-        ext_data: {
-          age: 30,
-          arm: 0,
-          armAndLegBalance: 0,
-          armBalance: 0,
-          bfmControl: -2.5,
-          bfmMax: 20,
-          bfmMin: 10,
-          bfmStandard: 15,
-          bfpMax: 22,
-          bfpMin: 12,
-          bfpStandard: 17,
-          bmiMax: 25,
-          bmiMin: 18.5,
-          bmiStandard: 22,
-          bmrMax: 2000,
-          bmrMin: 1500,
-          bmrStandard: 1700,
-          bodyScore: 88,
-          bodyType: 1,
-          boneMax: 4,
-          boneMin: 2.5,
-          chest: 0,
-          dataType: 1,
-          deviceModelExt: "CF516",
-          deviceNameExt: "Smart Scale",
-          deviceSoftwareVer: "1.0",
-          ffmControl: 1.5,
-          ffmStandard: 65,
-          height: 180,
-          hip: 0,
-          is_show_circumference_layout: 0,
-          legBalance: 0,
-          muscleMassMax: 65,
-          muscleMassMin: 50,
-          neck: 0,
-          obesityDegree: 1,
-          onlyMeasureWeight: "0",
-          originalImps: "",
-          peopleType: 0,
-          proteinMassMax: 15,
-          proteinMassMin: 10,
-          sex: 1,
-          smi: 7.8,
-          smmMax: 35,
-          smmMin: 28,
-          smmStandard: 32,
-          targetBodyfatMass: 12,
-          targetSMMMass: 33,
-          targetWeight: 78,
-          thigh: 0,
-          waist: 0,
-          waterMassMax: 50,
-          waterMassMin: 40,
-          weightControl: -2.5,
-          weightMax: 82,
-          weightMin: 65,
-          weightStandard: 75,
-          whr: 0.85,
-        },
-      };
-
+    it("should normalize FitDays 2.0 WeightRecord and BodyComposition fields accurately", () => {
+      const mockRecord = makeWeightRecord();
       const normalized = normalizeFitdaysRecord(mockRecord);
 
+      expect(normalized.date.getTime()).toBe(1718000000 * 1000);
       expect(normalized.weight).toBe(80.5);
-      expect(normalized.fatMass).toBe(16.1); // 80.5 * 20%
-      expect(normalized.moistureContent).toBe(44.28); // 80.5 * 55%
-      expect(normalized.skeletalMuscleMass).toBe(32.2); // 80.5 * 40%
-      expect(normalized.muscleMass).toBe(60.38); // 80.5 * 75%
-      expect(normalized.fatFreeMass).toBe(64.4); // 80.5 - 16.1
+      expect(normalized.fatMass).toBe(16.1);
+      expect(normalized.moistureContent).toBe(44.28);
+      expect(normalized.skeletalMuscleMass).toBe(32.2);
+      expect(normalized.muscleMass).toBe(60.38);
+      expect(normalized.fatFreeMass).toBe(64.4);
+      expect(normalized.proteinMass).toBe(14.49);
+      expect(normalized.metabolicAge).toBe(28);
+      expect(normalized.obesityScore).toBe(1);
       expect(normalized.bodyScore).toBe(88);
       expect(normalized.smi).toBe(7.8);
       expect(normalized.heartRate).toBe(65);
+      expect(normalized.heartIndex).toBe(3.1);
+      expect(normalized.targetWeight).toBe(0);
+      expect(normalized.rightArmImpedanceHigh).toBeNull();
+    });
+
+    it("should fall back to percentage-based mass calculations when mass fields are absent", () => {
+      const rec = makeWeightRecord({
+        weight: 80,
+        bodyCompositionInfo: {
+          bmi: 24,
+          bmr: 1700,
+          bodyFat: 20,
+          bodyScore: 85,
+          bodyType: 1,
+          boneMass: 3.1,
+          fatMass: undefined as unknown as number,
+          lbm: undefined as unknown as number,
+          muscle: 75,
+          muscleMass: undefined as unknown as number,
+          obesityDegree: 0,
+          physicalAge: 29,
+          protein: 18,
+          proteinMass: undefined as unknown as number,
+          skeletalMuscle: 40,
+          skeletalMuscleMass: undefined as unknown as number,
+          smi: 7.5,
+          subcutaneousFat: 14,
+          subcutaneousFatMass: 11.2,
+          visceralFat: 7,
+          water: 55,
+          waterMass: undefined as unknown as number,
+          whr: 0.84,
+        },
+      });
+
+      const normalized = normalizeFitdaysRecord(rec);
+      expect(normalized.fatMass).toBe(16);
+      expect(normalized.moistureContent).toBe(44);
+      expect(normalized.skeletalMuscleMass).toBe(32);
+      expect(normalized.muscleMass).toBe(60);
+      expect(normalized.proteinMass).toBe(14.4);
+      expect(normalized.fatFreeMass).toBe(64);
     });
   });
 
   describe("Record Filtering", () => {
-    it("should filter out deleted records, wrong suid, and weight-only records", () => {
+    it("should filter by string accountUserId and weight-only preference", () => {
       const records: WeightRecord[] = [
-        {
-          id: 1,
-          suid: 10,
-          is_deleted: 0,
-          bfr: 19.5,
-          measured_time: 1700000000,
-          weight_g: 75000,
-          ext_data: { onlyMeasureWeight: "0" } as unknown as Record<string, unknown>,
-        } as WeightRecord,
-        {
-          id: 2,
-          suid: 20, // different member
-          is_deleted: 0,
-          bfr: 22.0,
-          measured_time: 1700001000,
-          weight_g: 78000,
-        } as WeightRecord,
-        {
-          id: 3,
-          suid: 10,
-          is_deleted: 1, // deleted
-          bfr: 20.0,
-          measured_time: 1700002000,
-          weight_g: 75500,
-        } as WeightRecord,
-        {
-          id: 4,
-          suid: 10,
-          is_deleted: 0,
-          bfr: 0, // no bioimpedance
-          measured_time: 1700003000,
-          weight_g: 76000,
-          ext_data: { onlyMeasureWeight: "1" } as unknown as Record<string, unknown>,
-        } as WeightRecord,
+        makeWeightRecord({ recordId: "r1", accountUserId: "u-10" }),
+        makeWeightRecord({ recordId: "r2", accountUserId: "u-20" }),
+        makeWeightRecord({
+          recordId: "r3",
+          accountUserId: "u-10",
+          bodyCompositionInfo: null,
+        }),
+        makeWeightRecord({
+          recordId: "r4",
+          accountUserId: "u-10",
+          bodyCompositionInfo: {
+            ...makeWeightRecord().bodyCompositionInfo!,
+            bodyFat: 0,
+          },
+        }),
       ];
 
       const filtered = filterFitdaysRecords(records, {
-        selectedSuid: 10,
+        selectedAccountUserId: "u-10",
         skipWeightOnly: true,
       });
 
       expect(filtered).toHaveLength(1);
-      expect(filtered[0].id).toBe(1);
+      expect(filtered[0].recordId).toBe("r1");
 
-      // When skipWeightOnly is false, record #4 is included
       const withWeightOnly = filterFitdaysRecords(records, {
-        selectedSuid: 10,
+        selectedAccountUserId: "u-10",
         skipWeightOnly: false,
       });
-      expect(withWeightOnly).toHaveLength(2);
-      expect(withWeightOnly.map((r) => r.id)).toEqual([1, 4]);
+      expect(withWeightOnly).toHaveLength(3);
+      expect(withWeightOnly.map((r) => r.recordId)).toEqual(["r1", "r3", "r4"]);
     });
   });
 
@@ -307,46 +284,35 @@ describe("Fitdays Module", () => {
       const date1 = new Date("2026-06-10T08:30:15Z");
       const date2 = new Date("2026-06-11T08:30:45Z");
 
-      const rawRecord1 = {
-        measured_time: Math.floor(date1.getTime() / 1000),
-        weight_g: 80000,
-        bmi: 24.0,
-        bfr: 20.0,
-        vwc: 55.0,
-        rosm: 40.0,
-        rom: 75.0,
-        pp: 18.0,
-        bm: 3.2,
-      } as WeightRecord;
+      const rawRecord1 = makeWeightRecord({
+        dataAt: Math.floor(date1.getTime() / 1000),
+        weight: 80.0,
+      });
 
-      const rawRecord2 = {
-        measured_time: Math.floor(date2.getTime() / 1000),
-        weight_g: 79500,
-        bmi: 23.8,
-        bfr: 19.8,
-        vwc: 55.2,
-        rosm: 40.2,
-        rom: 75.2,
-        pp: 18.1,
-        bm: 3.2,
-      } as WeightRecord;
+      const rawRecord2 = makeWeightRecord({
+        recordId: "rec-2",
+        dataAt: Math.floor(date2.getTime() / 1000),
+        weight: 79.5,
+      });
 
-      // 1. Initial insert of two records
-      const norm1 = normalizeFitdaysRecord(rawRecord1);
-      const norm2 = normalizeFitdaysRecord(rawRecord2);
-
-      const res1 = await upsertFitdaysRecords(1, [norm1, norm2], testDb);
+      const res1 = await upsertFitdaysRecords(
+        1,
+        [normalizeFitdaysRecord(rawRecord1), normalizeFitdaysRecord(rawRecord2)],
+        testDb
+      );
       expect(res1.inserted).toBe(2);
       expect(res1.updated).toBe(0);
 
-      // 2. Sync again with updated weight for date1 (same minute)
-      const updatedRawRecord1 = {
-        ...rawRecord1,
-        weight_g: 80200, // 80.2 kg
-      } as WeightRecord;
-      const updatedNorm1 = normalizeFitdaysRecord(updatedRawRecord1);
+      const updatedRawRecord1 = makeWeightRecord({
+        dataAt: Math.floor(date1.getTime() / 1000),
+        weight: 80.2,
+      });
 
-      const res2 = await upsertFitdaysRecords(1, [updatedNorm1], testDb);
+      const res2 = await upsertFitdaysRecords(
+        1,
+        [normalizeFitdaysRecord(updatedRawRecord1)],
+        testDb
+      );
       expect(res2.inserted).toBe(0);
       expect(res2.updated).toBe(1);
 
@@ -359,22 +325,139 @@ describe("Fitdays Module", () => {
   });
 
   describe("RecompFitdaysClient", () => {
-    it("should allow login with pre-computed password hash", async () => {
-      const client = new RecompFitdaysClient();
-      vi.spyOn(client, "request").mockResolvedValueOnce({
-        code: 200,
-        msg: "ok",
-        data: {
-          token: "mock-session-token",
-          refresh_token: "mock-refresh-token",
-          uid: 42,
-        },
-      } as unknown as never);
+    it("should compute uppercase double-MD5 hashes for v2 and legacy passwords", () => {
+      const v2Hash = hashFitdaysPassword("secret123");
+      const v1Hash = hashFitdaysLegacyPassword("secret123");
+      expect(v2Hash).toMatch(/^[0-9A-F]{32}$/);
+      expect(v1Hash).toMatch(/^[0-9A-F]{32}$/);
+      expect(v2Hash).not.toBe(v1Hash);
+    });
 
-      const session = await client.loginWithPasswordHash("user@example.com", "MOCK_MD5_HASH");
-      expect(session.token).toBe("mock-session-token");
-      expect(session.uid).toBe(42);
-      expect(client.session?.token).toBe("mock-session-token");
+    it("should validate v2 stored credentials guard", () => {
+      expect(
+        isFitdaysCredentialsV2({
+          apiVersion: 2,
+          email: "u@example.com",
+          passwordHash: "H2",
+          passwordHashV1: "H1",
+          clientId: "CID",
+          session: {
+            accessToken: "at",
+            accessTokenExpiresAt: 1000,
+            refreshToken: "rt",
+            refreshTokenExpiresAt: 2000,
+            accountId: "acc",
+          },
+        })
+      ).toBe(true);
+
+      expect(
+        isFitdaysCredentialsV2({
+          email: "u@example.com",
+          passwordHash: "H1",
+          token: "legacy",
+          uid: 101,
+        })
+      ).toBe(false);
+    });
+
+    it("should re-authenticate with stored password hashes and fire onSessionChange", async () => {
+      const onSessionChange = vi.fn();
+      const mockFetch = vi.fn().mockResolvedValueOnce({
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            code: 0,
+            msg: "ok",
+            data: {
+              accessInfo: { accessToken: "new-at", expireAt: 1800000000 },
+              refreshInfo: { refreshToken: "new-rt", expireAt: 1830000000 },
+              accountInfo: { accountId: "acc-42" },
+            },
+          }),
+      }) as unknown as typeof fetch;
+
+      const client = new RecompFitdaysClient({
+        fetchImpl: mockFetch,
+        onSessionChange,
+      });
+
+      const session = await client.loginWithPasswordHashes(
+        "user@example.com",
+        "HASH_V2",
+        "HASH_V1"
+      );
+
+      expect(session).toEqual({
+        accessToken: "new-at",
+        accessTokenExpiresAt: 1800000000,
+        refreshToken: "new-rt",
+        refreshTokenExpiresAt: 1830000000,
+        accountId: "acc-42",
+      });
+      expect(client.session).toEqual(session);
+      expect(onSessionChange).toHaveBeenCalledWith(session);
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/app/account/login"),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            credentials: {
+              identifier: "user@example.com",
+              passwordHash: "HASH_V2",
+              passwordHashV1: "HASH_V1",
+            },
+            type: 1,
+          }),
+        })
+      );
+    });
+
+    it("should stop incremental pagination once records are older than cutoff", async () => {
+      const client = new RecompFitdaysClient();
+      const listSpy = vi
+        .spyOn(client, "listWeightRecords")
+        .mockResolvedValueOnce({
+          list: [
+            makeWeightRecord({ recordId: "r-new", dataAt: 2000 }),
+            makeWeightRecord({ recordId: "r-edge", dataAt: 1700 }),
+          ],
+          page: { current: 1, size: 2, total: 4, pages: 2 },
+        })
+        .mockResolvedValueOnce({
+          list: [
+            makeWeightRecord({ recordId: "r-old-1", dataAt: 1000 }),
+            makeWeightRecord({ recordId: "r-old-2", dataAt: 900 }),
+          ],
+          page: { current: 2, size: 2, total: 4, pages: 2 },
+        });
+
+      // since = 1800, overlap = 300 => cutoff = 1500
+      // Page 1 last record is 1700 >= 1500 so it fetches page 2, where last is 900 < 1500 and stops.
+      const res = await client.listWeightRecordsSince(1800, {
+        overlapSeconds: 300,
+        pageSize: 2,
+      });
+
+      expect(listSpy).toHaveBeenCalledTimes(2);
+      expect(res.map((r) => r.recordId)).toEqual(["r-new", "r-edge"]);
+
+      // Now test stopping on page 1 when last record is already below cutoff
+      listSpy.mockClear();
+      listSpy.mockResolvedValueOnce({
+        list: [
+          makeWeightRecord({ recordId: "r-new", dataAt: 2000 }),
+          makeWeightRecord({ recordId: "r-old", dataAt: 1000 }),
+        ],
+        page: { current: 1, size: 2, total: 10, pages: 5 },
+      });
+
+      const resSinglePage = await client.listWeightRecordsSince(1800, {
+        overlapSeconds: 300,
+        pageSize: 2,
+      });
+      expect(listSpy).toHaveBeenCalledTimes(1);
+      expect(resSinglePage.map((r) => r.recordId)).toEqual(["r-new"]);
     });
   });
 });

@@ -4,7 +4,9 @@ import { db } from "@/db/client";
 import { userIntegrations } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { RecompFitdaysClient } from "@/lib/fitdays/client";
+import type { FitdaysStoredCredentialsV2, Session } from "@/lib/fitdays/client";
 import { encryptJson } from "@/lib/crypto";
+import { normalizeFitdaysRegion } from "@/lib/services/integrationsService";
 
 export const POST = withAuth(async (req, { user }) => {
   try {
@@ -18,9 +20,15 @@ export const POST = withAuth(async (req, { user }) => {
       );
     }
 
+    const normalizedRegion = normalizeFitdaysRegion(region);
+    let latestSession: Session | null = null;
+
     const client = new RecompFitdaysClient({
       country,
-      region: region || "us",
+      region: normalizedRegion,
+      onSessionChange: (newSession) => {
+        latestSession = newSession;
+      },
     });
 
     let loginResult;
@@ -34,59 +42,64 @@ export const POST = withAuth(async (req, { user }) => {
       );
     }
 
-    const { session, passwordHash } = loginResult;
+    const { passwordHash, passwordHashV1 } = loginResult;
 
-    // Discover profiles and devices
-    let syncData;
+    // Discover account info, member profiles, and bound devices
+    let activeAccountUserId = "";
+    let rawUsers: Awaited<ReturnType<typeof client.listAccountUsers>> = [];
+    let rawDevices: Awaited<ReturnType<typeof client.listDevices>> = [];
+
     try {
-      const now = Math.floor(Date.now() / 1000);
-      const res = await client.syncFromServer({
-        startTime: now,
-        endTime: now - 86400 * 7, // 7 days window for fast initial probe
-      });
-      syncData = res.data;
+      const [accountInfo, usersList, devicesList] = await Promise.all([
+        client.getAccountInfo(),
+        client.listAccountUsers(),
+        client.listDevices().catch(() => []),
+      ]);
+      activeAccountUserId = accountInfo.activeAccountUserId || "";
+      rawUsers = usersList;
+      rawDevices = devicesList;
     } catch {
-      // If window sync throws, try minimal discovery
-      syncData = {
-        users: [],
-        devices: [],
-        bind_device: [],
-        account: { active_suid: 0 },
-      };
+      rawUsers = [];
+      rawDevices = [];
     }
 
-    const profiles = (syncData.users || [])
-      .filter((u) => u.is_deleted === 0)
-      .map((u) => ({
-        suid: u.suid,
-        nickname: u.nickname,
-        height: u.height,
-        birthday: u.birthday,
-        target_weight: u.target_weight,
-        sex: u.sex,
-      }));
+    const profiles = rawUsers.map((u) => ({
+      accountUserId: u.accountUserId,
+      nickname: u.nickname,
+      isAdmin: u.isAdmin === 1,
+      shortId: u.shortId,
+    }));
 
-    const devices = (syncData.devices || []).map((d) => ({
-      name: d.name,
+    const devices = rawDevices.map((d) => ({
+      name: d.productName || d.bleName || d.model,
       model: d.model,
       mac: d.mac,
     }));
 
-    const encryptedCredentials = encryptJson({
+    const resolvedActiveId =
+      activeAccountUserId || profiles[0]?.accountUserId || "";
+
+    const activeSession = latestSession ?? client.session ?? loginResult.session;
+    const storedCredentials: FitdaysStoredCredentialsV2 = {
+      apiVersion: 2,
       email,
       passwordHash,
-      token: session.token,
-      uid: session.uid,
-      refreshToken: session.refreshToken,
-    });
+      passwordHashV1,
+      clientId: client.clientId,
+      session: activeSession,
+    };
+
+    const encryptedCredentials = encryptJson(storedCredentials);
 
     const config = {
+      apiVersion: 2,
+      region: normalizedRegion,
       baseUrl: client.baseUrl,
       country: client.country,
       skipWeightOnly: true,
-      selectedSuid: syncData.account?.active_suid || (profiles[0]?.suid ?? 0),
+      selectedAccountUserId: resolvedActiveId,
       selectedProfileName:
-        profiles.find((p) => p.suid === syncData.account?.active_suid)?.nickname ||
+        profiles.find((p) => p.accountUserId === resolvedActiveId)?.nickname ||
         profiles[0]?.nickname ||
         email,
       profiles,
@@ -128,7 +141,7 @@ export const POST = withAuth(async (req, { user }) => {
 
     return NextResponse.json({
       success: true,
-      activeSuid: syncData.account?.active_suid || profiles[0]?.suid,
+      activeAccountUserId: resolvedActiveId || undefined,
       profiles,
       devices,
     });

@@ -50,13 +50,14 @@ describe("IntegrationsTab Component", () => {
     vi.clearAllMocks();
   });
 
-  it("renders connection form when Fitdays is not connected", async () => {
+  it("renders connection form with single-session notice when Fitdays is not connected", async () => {
     vi.mocked(api.getIntegrations).mockResolvedValueOnce([]);
 
     render(<IntegrationsTab />);
 
     await waitFor(() => {
       expect(screen.getByText("Fitdays Cloud")).toBeInTheDocument();
+      expect(screen.getByText("FitDays 2.0 Single-Session Limit")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Connect & Verify/i })).toBeInTheDocument();
     });
 
@@ -64,7 +65,7 @@ describe("IntegrationsTab Component", () => {
     expect(screen.getByLabelText(/Fitdays Password/i)).toBeInTheDocument();
   });
 
-  it("renders connected panel with metadata and sync controls when connected", async () => {
+  it("renders connected panel with metadata and sync controls when connected to v2", async () => {
     vi.mocked(api.getIntegrations).mockResolvedValueOnce([
       {
         id: 1,
@@ -74,9 +75,11 @@ describe("IntegrationsTab Component", () => {
         lastSyncedAt: "2026-06-10T12:00:00Z",
         lastSyncError: null,
         config: {
-          selectedSuid: 1001,
+          apiVersion: 2,
+          selectedAccountUserId: "au-1001",
           selectedProfileName: "Primary User",
           skipWeightOnly: true,
+          needsReconnect: false,
           devices: [{ name: "Fitdays Smart Scale", model: "CF516", mac: "AA:BB" }],
           profiles: [],
         },
@@ -92,7 +95,45 @@ describe("IntegrationsTab Component", () => {
       expect(screen.getByText("user@fitdays.com")).toBeInTheDocument();
       expect(screen.getByText("Primary User")).toBeInTheDocument();
       expect(screen.getByText("Fitdays Smart Scale")).toBeInTheDocument();
+      expect(screen.getByText("FitDays 2.0 Single-Session Limit")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Sync Now/i })).toBeInTheDocument();
+    });
+  });
+
+  it("shows reconnect banner for legacy v1 integrations and opens reconnect form", async () => {
+    vi.mocked(api.getIntegrations).mockResolvedValueOnce([
+      {
+        id: 1,
+        provider: "fitdays",
+        accountIdentifier: "legacy@fitdays.com",
+        status: "connected",
+        lastSyncedAt: "2026-06-10T12:00:00Z",
+        lastSyncError: null,
+        config: {
+          selectedSuid: 1001,
+          selectedProfileName: "Legacy User",
+          skipWeightOnly: true,
+          needsReconnect: true,
+          devices: [],
+          profiles: [],
+        },
+        createdAt: "2026-06-01T00:00:00Z",
+        updatedAt: "2026-06-10T12:00:00Z",
+      },
+    ]);
+
+    render(<IntegrationsTab />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Reconnection Required (FitDays 2.0)")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Sync Now/i })).toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Reconnect FitDays 2.0/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Connect & Verify/i })).toBeInTheDocument();
+      expect(screen.getByLabelText(/Fitdays Account Email \/ Phone/i)).toHaveValue("legacy@fitdays.com");
     });
   });
 
@@ -106,9 +147,11 @@ describe("IntegrationsTab Component", () => {
         lastSyncedAt: "2026-06-10T12:00:00Z",
         lastSyncError: null,
         config: {
-          selectedSuid: 1001,
+          apiVersion: 2,
+          selectedAccountUserId: "au-1001",
           selectedProfileName: "Primary User",
           skipWeightOnly: true,
+          needsReconnect: false,
           devices: [],
           profiles: [],
         },
@@ -147,9 +190,11 @@ describe("IntegrationsTab Component", () => {
         lastSyncedAt: "2026-06-10T12:00:00Z",
         lastSyncError: null,
         config: {
-          selectedSuid: 1001,
+          apiVersion: 2,
+          selectedAccountUserId: "au-1001",
           selectedProfileName: "Primary User",
           skipWeightOnly: true,
+          needsReconnect: false,
         },
         createdAt: "2026-06-01T00:00:00Z",
         updatedAt: "2026-06-10T12:00:00Z",
@@ -167,11 +212,9 @@ describe("IntegrationsTab Component", () => {
       expect(screen.getByRole("button", { name: /Disconnect Integration/i })).toBeInTheDocument();
     });
 
-    // Open modal
     fireEvent.click(screen.getByRole("button", { name: /Disconnect Integration/i }));
     expect(screen.getByText("Disconnect Fitdays Cloud?")).toBeInTheDocument();
 
-    // Confirm inside modal
     const confirmButtons = screen.getAllByRole("button", { name: /Disconnect Integration/i });
     fireEvent.click(confirmButtons[confirmButtons.length - 1]);
 
@@ -180,18 +223,17 @@ describe("IntegrationsTab Component", () => {
     });
   });
 
-  it("renders member profile selector with Male for sex 0 and formatted birthday", async () => {
+  it("renders FitDays 2.0 member profile selector with Admin badge and shortId", async () => {
     vi.mocked(api.getIntegrations).mockResolvedValueOnce([]);
     vi.mocked(api.connectFitdays).mockResolvedValueOnce({
       success: true,
+      activeAccountUserId: "au-110320223",
       profiles: [
         {
-          suid: 110320223,
+          accountUserId: "au-110320223",
           nickname: "Celso Fassoni",
-          height: 184,
-          birthday: "1971-05-28 00:00:00",
-          target_weight: 86,
-          sex: 0,
+          isAdmin: true,
+          shortId: 1001,
         },
       ],
       devices: [],
@@ -215,9 +257,8 @@ describe("IntegrationsTab Component", () => {
     await waitFor(() => {
       expect(screen.getByText("Select Member Profile")).toBeInTheDocument();
       expect(screen.getByText("Celso Fassoni")).toBeInTheDocument();
-      expect(screen.getByText(/Male/i)).toBeInTheDocument();
-      expect(screen.queryByText(/Female/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/00:00:00/i)).not.toBeInTheDocument();
+      expect(screen.getByText("Admin")).toBeInTheDocument();
+      expect(screen.getByText("ID #1001")).toBeInTheDocument();
     });
   });
 });

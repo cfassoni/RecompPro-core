@@ -23,50 +23,73 @@ import {
 } from "@/lib/mcp/audit";
 import { POST as mcpPost } from "@/app/mcp/route";
 
-vi.mock("@/lib/fitdays/client", () => {
+vi.mock("@/lib/fitdays/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fitdays/client")>();
   return {
+    ...actual,
     RecompFitdaysClient: class {
-      baseUrl = "https://online-us.fitdays.cn";
+      baseUrl = "https://us-api.fitdays.com";
       country = "US";
-      session = { token: "mock-token", uid: 101, refreshToken: "mock-refresh" };
+      clientId = "MOCK-CLIENT";
+      session = {
+        accessToken: "mock-at",
+        accessTokenExpiresAt: 1800000000,
+        refreshToken: "mock-rt",
+        refreshTokenExpiresAt: 1830000000,
+        accountId: "acc-101",
+      };
 
-      syncAll = vi.fn().mockResolvedValue({
-        code: 200,
-        data: {
-          weight_list: [
-            {
-              measured_time: 1718500000,
-              suid: 1001,
-              is_deleted: 0,
-              weight_g: 73500,
-              bmi: 22.9,
-              bfr: 16.8,
-              vwc: 59.2,
-              rosm: 44.1,
-              rom: 78.2,
-              bm: 3.2,
-              sfr: 13.5,
-              uvi: 6,
-              pp: 19.2,
-              bmr: 1690,
-              bodyage: 26,
-              hr: 61,
-              adc: 505,
-              ext_data: { onlyMeasureWeight: "0" },
-            },
-          ],
+      listAllWeightRecords = vi.fn().mockResolvedValue([
+        {
+          accountId: "acc-101",
+          accountUserId: "au-1001",
+          appDataId: "app-1",
+          claimType: 0,
+          createdAt: 1718500000,
+          dataAt: 1718500000,
+          dataSourceType: 1,
+          displayUnit: 1,
+          iotDeviceId: "iot-1",
+          recordId: "rec-mcp-1",
+          weight: 73.5,
+          weightLb: 162.04,
+          bodyCompositionInfo: {
+            bmi: 22.9,
+            bmr: 1690,
+            bodyFat: 16.8,
+            bodyScore: 87,
+            bodyType: 1,
+            boneMass: 3.2,
+            fatMass: 12.35,
+            lbm: 61.15,
+            muscle: 78.2,
+            muscleMass: 57.48,
+            obesityDegree: 0,
+            physicalAge: 26,
+            protein: 19.2,
+            proteinMass: 14.11,
+            skeletalMuscle: 44.1,
+            skeletalMuscleMass: 32.41,
+            smi: 8.1,
+            subcutaneousFat: 13.5,
+            subcutaneousFatMass: 9.92,
+            visceralFat: 6,
+            water: 59.2,
+            waterMass: 43.51,
+            whr: 0.83,
+          },
+          hrInfo: { hr: 61 },
         },
-      });
+      ]);
 
-      syncIncrements = vi.fn().mockResolvedValue({
-        code: 200,
-        data: { weight_list: [] },
-      });
+      listWeightRecordsSince = vi.fn().mockResolvedValue([]);
 
-      loginWithPasswordHash = vi.fn().mockResolvedValue({
-        token: "refreshed",
-        uid: 101,
+      loginWithPasswordHashes = vi.fn().mockResolvedValue({
+        accessToken: "refreshed-at",
+        accessTokenExpiresAt: 1800005000,
         refreshToken: "refreshed-rt",
+        refreshTokenExpiresAt: 1830005000,
+        accountId: "acc-101",
       });
     },
   };
@@ -307,13 +330,23 @@ describe("MCP Phase 3: Write Primitives, Audit Logging & Retention Pruning", () 
         provider: "fitdays",
         accountIdentifier: "fitdays@example.com",
         encryptedCredentials: encryptJson({
+          apiVersion: 2,
           email: "fitdays@example.com",
-          passwordHash: "HASH",
-          token: "tok",
-          uid: 101,
+          passwordHash: "HASH_V2",
+          passwordHashV1: "HASH_V1",
+          clientId: "MOCK-CLIENT",
+          session: {
+            accessToken: "tok",
+            accessTokenExpiresAt: 1800000000,
+            refreshToken: "rt",
+            refreshTokenExpiresAt: 1830000000,
+            accountId: "acc-101",
+          },
         }),
         configJson: JSON.stringify({
-          selectedSuid: 1001,
+          apiVersion: 2,
+          region: "us",
+          selectedAccountUserId: "au-1001",
           skipWeightOnly: true,
         }),
         status: "connected",
